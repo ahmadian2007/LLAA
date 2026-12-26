@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QAction, QImage, QPixmap, QPen, QBrush, QPainterPath, QFont, QColor
+from PySide6.QtGui import QAction, QImage, QPixmap, QPen, QBrush, QPainterPath, QPainterPathStroker, QFont, QColor
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QGraphicsPixmapItem, QGraphicsScene, QGraphicsItem,
     QGraphicsView, QMainWindow, QMessageBox, QSplitter, QTextEdit,
@@ -202,45 +202,69 @@ class ImageView(QGraphicsView):
         if landmarks:
             label_rects = []
 
-            def add_readable_label(text_item, anchor_x, anchor_y, offsets, color):
+            angle_strokes = []
+
+            def add_readable_label(text_item, anchor_x, anchor_y, offsets, color, font_size=12):
                 text_item.setBrush(QBrush(color))
                 font = QFont()
                 font.setBold(True)
-                font.setPointSize(12)
+                font.setPointSize(font_size)
                 text_item.setFont(font)
                 text_item.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
                 candidates = list(offsets) + [
-                    (18, -42), (18, 30), (-130, -42), (-130, 30),
-                    (38, -8), (-155, -8), (-65, -55), (-65, 45),
+                    (18, -42), (18, 30), (-180, -42), (-180, 30),
+                    (38, -8), (-205, -8), (-90, -65), (-90, 55),
+                    (70, -75), (70, 55), (-240, -75), (-240, 55),
+                    (0, -95), (0, 80), (-260, 0), (90, 0),
                 ]
                 chosen = None
                 for dx, dy in candidates:
                     text_item.setPos(anchor_x + dx, anchor_y + dy)
-                    rect = text_item.sceneBoundingRect().adjusted(-4, -3, 4, 3)
+                    rect = text_item.sceneBoundingRect().adjusted(-5, -4, 5, 4)
+                    rect_path = QPainterPath()
+                    rect_path.addRect(rect)
                     inside_image = (
                         rect.left() >= 1 and rect.top() >= 1
                         and rect.right() <= w - 1 and rect.bottom() <= h - 1
                     )
-                    if inside_image and not any(rect.intersects(old) for old in label_rects):
+                    hits_arc = any(stroke.intersects(rect_path) for stroke in angle_strokes)
+                    if (inside_image and not hits_arc
+                            and not any(rect.intersects(old) for old in label_rects)):
                         chosen = rect
                         break
                 if chosen is None:
-                    dx, dy = candidates[0]
+                    # Search a coarse grid before accepting any fallback position.
                     local_rect = text_item.boundingRect()
-                    px = min(max(anchor_x + dx, 2), max(2, w - local_rect.width() - 2))
-                    py = min(max(anchor_y + dy, 2), max(2, h - local_rect.height() - 2))
-                    text_item.setPos(px, py)
-                    chosen = text_item.sceneBoundingRect().adjusted(-4, -3, 4, 3)
+                    step = max(80, int(max(local_rect.width(), local_rect.height()) + 24))
+                    for gy in range(8, max(9, h - int(local_rect.height()) - 4), step):
+                        for gx in range(8, max(9, w - int(local_rect.width()) - 4), step):
+                            text_item.setPos(gx, gy)
+                            rect = text_item.sceneBoundingRect().adjusted(-5, -4, 5, 4)
+                            rect_path = QPainterPath()
+                            rect_path.addRect(rect)
+                            if (not any(rect.intersects(old) for old in label_rects)
+                                    and not any(stroke.intersects(rect_path) for stroke in angle_strokes)):
+                                chosen = rect
+                                break
+                        if chosen is not None:
+                            break
+                if chosen is None:
+                    # Keep the annotation visible; collision is preferable to omission
+                    # only in exceptionally crowded images where no free label region exists.
+                    text_item.setPos(max(2, min(anchor_x, w - text_item.boundingRect().width() - 2)),
+                                     max(2, min(anchor_y, h - text_item.boundingRect().height() - 2)))
+                    chosen = text_item.sceneBoundingRect().adjusted(-5, -4, 5, 4)
                 label_rects.append(chosen)
                 background = QGraphicsRectItem(text_item.boundingRect())
                 background.setPos(text_item.pos())
                 background.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
-                background.setBrush(QBrush(QColor(12, 18, 24, 215)))
-                background.setPen(QPen(QColor(12, 18, 24, 215), 0))
+                background.setBrush(QBrush(QColor(12, 18, 24, 235)))
+                background.setPen(QPen(QColor(12, 18, 24, 235), 0))
                 background.setZValue(79)
                 self.scene.addItem(background)
                 text_item.setZValue(80)
                 self.scene.addItem(text_item)
+                return chosen
 
             by_side = {}
             for landmark in landmarks:
@@ -253,60 +277,85 @@ class ImageView(QGraphicsView):
                     item = side_points[name]
                     return item.pixel_coordinates or (item.x, item.y)
 
-                def add_angle_arc(center, ray_a, ray_b, label, color, value=None):
+                def add_angle_arc(center, ray_a, ray_b, label, color, value=None, extra_caption=None):
                     ax, ay = ray_a[0] - center[0], ray_a[1] - center[1]
                     bx, by = ray_b[0] - center[0], ray_b[1] - center[1]
                     if math.hypot(ax, ay) < 1 or math.hypot(bx, by) < 1:
                         return
-                    start = math.atan2(ay, ax)
+                    start_angle = math.atan2(ay, ax)
                     delta = math.atan2(ax * by - ay * bx, ax * bx + ay * by)
-                    radius = 34.0
-                    path = QPainterPath()
-                    for index in range(25):
-                        angle = start + delta * index / 24.0
-                        point = (center[0] + radius * math.cos(angle),
-                                 center[1] + radius * math.sin(angle))
-                        if index == 0:
-                            path.moveTo(*point)
-                        else:
-                            path.lineTo(*point)
-                    arc = QGraphicsPathItem(path)
-                    arc_pen = QPen(color, 3)
+                    base_radius = max(48.0, min(76.0, min(w, h) * 0.025))
+                    chosen_path = None
+                    chosen_stroke = None
+                    chosen_radius = base_radius
+                    for radius_factor in (1.0, 1.28, 1.58, 1.92, 2.3):
+                        radius = base_radius * radius_factor
+                        candidate = QPainterPath()
+                        for index in range(49):
+                            angle = start_angle + delta * index / 48.0
+                            point = (center[0] + radius * math.cos(angle),
+                                     center[1] + radius * math.sin(angle))
+                            if index == 0:
+                                candidate.moveTo(*point)
+                            else:
+                                candidate.lineTo(*point)
+                        stroker = QPainterPathStroker()
+                        stroker.setWidth(9.0)
+                        stroke = stroker.createStroke(candidate)
+                        if not any(stroke.intersects(old) for old in angle_strokes):
+                            chosen_path, chosen_stroke, chosen_radius = candidate, stroke, radius
+                            break
+                    if chosen_path is None:
+                        chosen_path, chosen_stroke = candidate, stroke
+                        chosen_radius = radius
+                    arc = QGraphicsPathItem(chosen_path)
+                    arc_pen = QPen(color, 5)
                     arc_pen.setCosmetic(True)
                     arc.setPen(arc_pen)
+                    arc.setZValue(30)
                     self.scene.addItem(arc)
-                    mid = start + delta / 2.0
-                    tip = (center[0] + radius * math.cos(mid), center[1] + radius * math.sin(mid))
-                    caption = f"{label} {value:.1f}°" if value is not None else label
-                    text = QGraphicsSimpleTextItem(caption)
-                    label_x = center[0] + (radius + 24) * math.cos(mid)
-                    label_y = center[1] + (radius + 24) * math.sin(mid)
-                    add_readable_label(text, label_x, label_y,
-                                       [(14, -18), (14, 8), (-95, -18), (-95, 8)], color)
-                    leader = QPainterPath()
-                    leader.moveTo(label_x, label_y)
-                    leader.lineTo(*tip)
-                    arrow_size = 7.0
-                    for sign in (-1.0, 1.0):
-                        angle = mid + math.pi + sign * 0.55
-                        leader.moveTo(*tip)
-                        leader.lineTo(tip[0] + arrow_size * math.cos(angle),
-                                      tip[1] + arrow_size * math.sin(angle))
-                    leader_item = QGraphicsPathItem(leader)
-                    leader_pen = QPen(color, 1.5)
-                    leader_pen.setCosmetic(True)
-                    leader_item.setPen(leader_pen)
-                    leader_item.setZValue(12)
-                    self.scene.addItem(leader_item)
+                    angle_strokes.append(chosen_stroke)
+
+                    mid = start_angle + delta / 2.0
+                    label_x = center[0] + (chosen_radius + 30) * math.cos(mid)
+                    label_y = center[1] + (chosen_radius + 30) * math.sin(mid)
+                    caption_lines = []
+                    if value is not None:
+                        caption_lines.append(f"{label} {value:.1f}°")
+                    else:
+                        caption_lines.append(label)
+                    if extra_caption:
+                        caption_lines.append(extra_caption)
+                    text = QGraphicsSimpleTextItem("\\n".join(caption_lines))
+                    add_readable_label(
+                        text, label_x, label_y,
+                        [(18, -24), (18, 12), (-210, -24), (-210, 12)],
+                        color, font_size=18
+                    )
 
                 values = angle_values.get(side_name, {})
+
+                # HKA and mechanical TFA are two descriptions of the same pair
+                # of mechanical axes: one arc, with both clinically useful values.
                 if all(k in side_points for k in ("hip", "femoral_knee", "tibial_knee", "ankle")):
                     fk, tk = xy("femoral_knee"), xy("tibial_knee")
-                    center = fk
-                    tibial_ray = (fk[0] + xy("ankle")[0] - tk[0],
-                                  fk[1] + xy("ankle")[1] - tk[1])
-                    add_angle_arc(center, xy("hip"), tibial_ray, "HKA",
-                                  Qt.GlobalColor.yellow, values.get("HKA_included_angle_deg"))
+                    center = ((fk[0] + tk[0]) / 2.0, (fk[1] + tk[1]) / 2.0)
+                    femoral_ray = (center[0] + xy("hip")[0] - fk[0],
+                                   center[1] + xy("hip")[1] - fk[1])
+                    tibial_ray = (center[0] + xy("ankle")[0] - tk[0],
+                                  center[1] + xy("ankle")[1] - tk[1])
+                    mtfa = values.get("Mechanical_TFA_deviation_deg")
+                    direction = ("varus" if mtfa is not None and mtfa > 0.05 else
+                                 "valgus" if mtfa is not None and mtfa < -0.05 else
+                                 "neutral" if mtfa is not None else None)
+                    extra = (f"Mechanical TFA {mtfa:+.1f}° {direction}"
+                             if mtfa is not None else None)
+                    add_angle_arc(center, femoral_ray, tibial_ray, "HKA",
+                                  Qt.GlobalColor.yellow,
+                                  values.get("HKA_included_angle_deg"), extra)
+
+                # Mechanical lateral distal femoral angle: femoral mechanical axis
+                # against the distal femoral joint line.
                 if all(k in side_points for k in ("hip", "femoral_knee", "df_med", "df_lat")):
                     med, lat = xy("df_med"), xy("df_lat")
                     center = ((med[0] + lat[0]) / 2.0, (med[1] + lat[1]) / 2.0)
@@ -315,6 +364,9 @@ class ImageView(QGraphicsView):
                     joint_ray = (center[0] + lat[0] - med[0], center[1] + lat[1] - med[1])
                     add_angle_arc(center, fem_ray, joint_ray, "mLDFA",
                                   Qt.GlobalColor.green, values.get("mLDFA_deg"))
+
+                # Anatomical lateral distal femoral angle: femoral shaft axis
+                # against the distal femoral joint line.
                 if all(k in side_points for k in ("femur_shaft_prox", "femur_shaft_dist", "df_med", "df_lat")):
                     med, lat = xy("df_med"), xy("df_lat")
                     center = ((med[0] + lat[0]) / 2.0, (med[1] + lat[1]) / 2.0)
@@ -325,6 +377,20 @@ class ImageView(QGraphicsView):
                     joint_ray = (center[0] + lat[0] - med[0], center[1] + lat[1] - med[1])
                     add_angle_arc(center, anatomical_ray, joint_ray, "aLDFA",
                                   Qt.GlobalColor.darkGreen, values.get("aLDFA_deg"))
+
+                # Mechanical medial proximal tibial angle: tibial mechanical axis
+                # against the proximal tibial joint line.
+                if all(k in side_points for k in ("ankle", "tibial_knee", "tp_med", "tp_lat")):
+                    med, lat = xy("tp_med"), xy("tp_lat")
+                    center = ((med[0] + lat[0]) / 2.0, (med[1] + lat[1]) / 2.0)
+                    tib_ray = (center[0] + xy("ankle")[0] - xy("tibial_knee")[0],
+                               center[1] + xy("ankle")[1] - xy("tibial_knee")[1])
+                    joint_ray = (center[0] + med[0] - lat[0], center[1] + med[1] - lat[1])
+                    add_angle_arc(center, tib_ray, joint_ray, "mMPTA",
+                                  Qt.GlobalColor.cyan, values.get("mMPTA_deg"))
+
+                # Anatomical medial proximal tibial angle: tibial shaft axis
+                # against the proximal tibial joint line.
                 if all(k in side_points for k in ("tibia_shaft_prox", "tibia_shaft_dist", "tp_med", "tp_lat")):
                     med, lat = xy("tp_med"), xy("tp_lat")
                     center = ((med[0] + lat[0]) / 2.0, (med[1] + lat[1]) / 2.0)
@@ -335,17 +401,11 @@ class ImageView(QGraphicsView):
                     joint_ray = (center[0] + med[0] - lat[0], center[1] + med[1] - lat[1])
                     add_angle_arc(center, anatomical_ray, joint_ray, "aMPTA",
                                   Qt.GlobalColor.darkCyan, values.get("aMPTA_deg"))
-                if all(k in side_points for k in ("ankle", "tibial_knee", "tp_med", "tp_lat")):
-                    med, lat = xy("tp_med"), xy("tp_lat")
-                    center = ((med[0] + lat[0]) / 2.0, (med[1] + lat[1]) / 2.0)
-                    tib_ray = (center[0] + xy("ankle")[0] - xy("tibial_knee")[0],
-                               center[1] + xy("ankle")[1] - xy("tibial_knee")[1])
-                    joint_ray = (center[0] + med[0] - lat[0], center[1] + med[1] - lat[1])
-                    add_angle_arc(center, tib_ray, joint_ray, "mMPTA",
-                                  Qt.GlobalColor.cyan, values.get("mMPTA_deg"))
+
+                # Anatomical tibiofemoral angle: femoral and tibial shaft axes.
                 if all(k in side_points for k in ("femur_shaft_prox", "femur_shaft_dist",
-                                                       "tibia_shaft_prox", "tibia_shaft_dist",
-                                                       "femoral_knee", "tibial_knee")):
+                                                   "tibia_shaft_prox", "tibia_shaft_dist",
+                                                   "femoral_knee", "tibial_knee")):
                     fk, tk = xy("femoral_knee"), xy("tibial_knee")
                     center = ((fk[0] + tk[0]) / 2.0, (fk[1] + tk[1]) / 2.0)
                     fem_anat = (center[0] + xy("femur_shaft_prox")[0] - xy("femur_shaft_dist")[0],
@@ -354,6 +414,9 @@ class ImageView(QGraphicsView):
                                 center[1] + xy("tibia_shaft_dist")[1] - xy("tibia_shaft_prox")[1])
                     add_angle_arc(center, fem_anat, tib_anat, "aTFA",
                                   Qt.GlobalColor.darkYellow, values.get("aTFA_lateral_deg"))
+
+                # Anatomical-mechanical femoral angle: femoral mechanical and
+                # anatomical axes at the femoral knee centre.
                 if all(k in side_points for k in ("hip", "femoral_knee",
                                                    "femur_shaft_prox", "femur_shaft_dist")):
                     center = xy("femoral_knee")
@@ -364,21 +427,30 @@ class ImageView(QGraphicsView):
                     )
                     add_angle_arc(center, mechanical_ray, anatomical_ray, "aMFA",
                                   Qt.GlobalColor.darkMagenta, values.get("aMFA_deg"))
-                if all(k in side_points for k in ("df_med", "df_lat", "tp_med", "tp_lat")):
-                    dfm, dfl, tpm, tpl = xy("df_med"), xy("df_lat"), xy("tp_med"), xy("tp_lat")
-                    dfc = ((dfm[0] + dfl[0]) / 2.0, (dfm[1] + dfl[1]) / 2.0)
-                    tpc = ((tpm[0] + tpl[0]) / 2.0, (tpm[1] + tpl[1]) / 2.0)
-                    center = ((dfc[0] + tpc[0]) / 2.0, (dfc[1] + tpc[1]) / 2.0)
-                    fem_line = (center[0] + dfl[0] - dfm[0], center[1] + dfl[1] - dfm[1])
-                    tib_line = (center[0] + tpl[0] - tpm[0], center[1] + tpl[1] - tpm[1])
-                    add_angle_arc(center, fem_line, tib_line, "JLCA",
-                                  Qt.GlobalColor.magenta, values.get("JLCA_unsigned_deg"))
+
+                # JLCA is intentionally shown without an arc; its signed value
+                # sits adjacent to the medial femoral/tibial joint-line markers.
+                if all(k in side_points for k in ("df_med", "tp_med")):
+                    df_med, tp_med = xy("df_med"), xy("tp_med")
+                    medial_anchor = ((df_med[0] + tp_med[0]) / 2.0,
+                                     (df_med[1] + tp_med[1]) / 2.0)
+                    jlca = values.get("JLCA_signed_deg")
+                    jlca_text = (f"JLCA {jlca:+.1f}°" if jlca is not None else "JLCA")
+                    jlca_label = QGraphicsSimpleTextItem(jlca_text)
+                    add_readable_label(
+                        jlca_label, medial_anchor[0] - 18, medial_anchor[1],
+                        [(-150, -12), (-150, 18), (18, -12), (18, 18),
+                         (-210, -45), (24, 45)],
+                        Qt.GlobalColor.magenta, font_size=18
+                    )
+
+                # Mechanical lateral distal tibial angle: tibial mechanical axis
+                # against the distal tibial plafond line; optional landmarks.
                 if all(k in side_points for k in ("tibial_knee", "talar_dome_center", "dt_med", "dt_lat")):
                     med, lat = xy("dt_med"), xy("dt_lat")
                     center = ((med[0] + lat[0]) / 2.0, (med[1] + lat[1]) / 2.0)
-                    ankle = xy("talar_dome_center")
-                    tib_ray = (center[0] + xy("tibial_knee")[0] - ankle[0],
-                               center[1] + xy("tibial_knee")[1] - ankle[1])
+                    tib_ray = (center[0] + xy("tibial_knee")[0] - xy("talar_dome_center")[0],
+                               center[1] + xy("tibial_knee")[1] - xy("talar_dome_center")[1])
                     joint_ray = (center[0] + lat[0] - med[0], center[1] + lat[1] - med[1])
                     add_angle_arc(center, tib_ray, joint_ray, "mLDTA",
                                   Qt.GlobalColor.darkCyan, values.get("mLDTA_deg"))
