@@ -38,10 +38,13 @@ class ImageView(QGraphicsView):
         super().__init__()
         self.scene = QGraphicsScene(self)
         self.setScene(self.scene)
-        self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
+        # Left mouse is reserved for landmark placement/editing. Panning is
+        # deliberately handled only by the middle mouse button below.
+        self.setDragMode(QGraphicsView.DragMode.NoDrag)
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
         self._press_position = None
         self._drag_key = None
+        self._pan_last_position = None
         self.pair_placement_enabled = False
         self._pair_start = None
         self._pair_dragging = False
@@ -76,31 +79,60 @@ class ImageView(QGraphicsView):
         event.accept()
 
     def mousePressEvent(self, event):
+        position = event.position().toPoint()
+        if event.button() == Qt.MouseButton.MiddleButton:
+            self._pan_last_position = position
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            event.accept()
+            return
+
         if event.button() == Qt.MouseButton.LeftButton:
-            item = self.itemAt(event.position().toPoint())
+            item = self.itemAt(position)
             key = item.data(0) if item is not None else None
             if isinstance(key, str) and key:
                 self._drag_key = key
+                event.accept()
                 return
             if self.pair_placement_enabled:
-                self._pair_start = self.mapToScene(event.position().toPoint())
+                self._pair_start = self.mapToScene(position)
                 self._pair_dragging = True
                 event.accept()
                 return
-            self._press_position = event.position().toPoint()
+            self._press_position = position
+            event.accept()
+            return
+
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event):
+        position = event.position().toPoint()
+        if self._pan_last_position is not None:
+            delta = position - self._pan_last_position
+            self.horizontalScrollBar().setValue(
+                self.horizontalScrollBar().value() - delta.x()
+            )
+            self.verticalScrollBar().setValue(
+                self.verticalScrollBar().value() - delta.y()
+            )
+            self._pan_last_position = position
+            event.accept()
+            return
         if self._pair_dragging:
             event.accept()
             return
         if self._drag_key is not None:
-            point = self.mapToScene(event.position().toPoint())
+            point = self.mapToScene(position)
             self.pointDragged.emit(self._drag_key, float(point.x()), float(point.y()))
+            event.accept()
             return
-        super().mouseMoveEvent(event)
+        event.accept()
 
     def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.MiddleButton and self._pan_last_position is not None:
+            self._pan_last_position = None
+            self.unsetCursor()
+            event.accept()
+            return
         if event.button() == Qt.MouseButton.LeftButton and self._pair_dragging:
             end = self.mapToScene(event.position().toPoint())
             start = self._pair_start
@@ -114,6 +146,7 @@ class ImageView(QGraphicsView):
             key = self._drag_key
             self._drag_key = None
             self.dragFinished.emit(key)
+            event.accept()
             return
         if event.button() == Qt.MouseButton.LeftButton and self._press_position is not None:
             position = event.position().toPoint()
@@ -121,7 +154,7 @@ class ImageView(QGraphicsView):
                 scene_position = self.mapToScene(position)
                 self.pointClicked.emit(float(scene_position.x()), float(scene_position.y()))
         self._press_position = None
-        super().mouseReleaseEvent(event)
+        event.accept()
 
     def show_array(self, pixels: np.ndarray, metadata=None, landmarks=None, rois=None, hip_radii=None, angle_values=None, preserve_view=True):
         metadata = metadata or {}
