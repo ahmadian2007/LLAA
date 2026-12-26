@@ -142,6 +142,7 @@ class ImageCanvas(QGraphicsView):
     def _redraw_overlay(self):
         if self._pixmap is None:
             return
+        from .annotation_geometry import place_label
         self.scene().clear()
         self.image_item = self.scene().addPixmap(self._pixmap)
         self.image_item.setZValue(-100)
@@ -174,9 +175,15 @@ class ImageCanvas(QGraphicsView):
                                         QPen(QColor(0, 0, 0), 3),
                                         QBrush(QColor(80, 255, 130))).setZValue(6)
 
-        self._draw_live_angles()
+        # Draw all point markers first. Their exclusion rectangles keep both
+        # landmark labels and angle callouts away from the actual anatomy points.
+        occupied = []
+        for x, y in self.points.values():
+            occupied.append((x-22, y-22, x+22, y+22))
+        bounds_rect = self.scene().sceneRect()
+        bounds = (bounds_rect.left(), bounds_rect.top(),
+                  bounds_rect.right(), bounds_rect.bottom())
 
-        # Keep the visual marker large, but the actual hit-test radius small (5.5 screen px).
         for key, (x, y) in self.points.items():
             side = key.split(".")[0]
             color = colors.get(side, QColor(255, 245, 80))
@@ -190,25 +197,34 @@ class ImageCanvas(QGraphicsView):
                                         QPen(QColor(255, 255, 0), 4), QBrush(Qt.NoBrush)).setZValue(5)
             self.scene().addEllipse(x-8, y-8, 16, 16,
                                     QPen(QColor(0, 0, 0), 3), QBrush(marker_color)).setZValue(6)
-            self._add_backed_text(key.replace(".", " : "), x+15, y-29, color, 16)
+
+        # Collision-aware marker labels.
+        for key, (x, y) in self.points.items():
+            side = key.split(".")[0]
+            color = colors.get(side, QColor(255, 245, 80))
+            item = self._add_backed_text(key.replace(".", " : "), x, y, color, 15)
+            br = item.boundingRect()
+            rect = place_label((x, y), br.width(), br.height(), occupied,
+                               bounds=bounds, preferred_angle=-math.pi/4)
+            item.setPos(rect[0], rect[1])
+            actual = item.sceneBoundingRect()
+            occupied.append((actual.left(), actual.top(), actual.right(), actual.bottom()))
+
+        self._draw_live_angles(occupied)
 
     @staticmethod
     def _line_intersection(a, b, c, d):
-        x1, y1 = a; x2, y2 = b; x3, y3 = c; x4, y4 = d
-        den = (x1-x2)*(y3-y4) - (y1-y2)*(x3-x4)
-        if abs(den) < 1e-8:
-            return None
-        det1, det2 = x1*y2-y1*x2, x3*y4-y3*x4
-        return ((det1*(x3-x4)-(x1-x2)*det2)/den,
-                (det1*(y3-y4)-(y1-y2)*det2)/den)
+        from .annotation_geometry import line_intersection
+        return line_intersection(a, b, c, d)
 
-    def _add_angle_annotation(self, vertex, ray1, ray2, label, color, radius=34):
-        if vertex is None:
-            return
+    def _add_angle_annotation(self, spec, color, occupied):
+        vertex = spec["vertex"]
+        ray1, ray2 = spec["ray1"], spec["ray2"]
+        radius = spec["radius"]
         a = math.atan2(ray1[1]-vertex[1], ray1[0]-vertex[0])
         b = math.atan2(ray2[1]-vertex[1], ray2[0]-vertex[0])
         delta = (b-a+math.pi) % (2*math.pi)-math.pi
-        mid = a + delta / 2
+        mid = a + delta / 2.0
         rect = (vertex[0]-radius, vertex[1]-radius, 2*radius, 2*radius)
         path = QPainterPath()
         path.arcMoveTo(*rect, -math.degrees(a))
@@ -218,12 +234,19 @@ class ImageCanvas(QGraphicsView):
         arc.setZValue(8)
         self.scene().addItem(arc)
 
-        # Place the text outward from the vertex; use a pointer to the midpoint of the measured arc.
-        tx = vertex[0] + (radius + 68) * math.cos(mid) - 25
-        ty = vertex[1] + (radius + 68) * math.sin(mid) - 12
-        text_item = self._add_backed_text(label, tx, ty, color, 16)
-        bounds = text_item.sceneBoundingRect()
-        label_center = bounds.center()
+        text_item = self._add_backed_text(spec["label"], 0, 0, color, 15)
+        br = text_item.boundingRect()
+        scene_rect = self.scene().sceneRect()
+        bounds = (scene_rect.left(), scene_rect.top(),
+                  scene_rect.right(), scene_rect.bottom())
+        from .annotation_geometry import place_label
+        label_rect = place_label(vertex, br.width(), br.height(), occupied,
+                                 bounds=bounds, preferred_angle=mid)
+        text_item.setPos(label_rect[0], label_rect[1])
+        actual = text_item.sceneBoundingRect()
+        occupied.append((actual.left(), actual.top(), actual.right(), actual.bottom()))
+
+        label_center = actual.center()
         arc_target = QPointF(vertex[0] + (radius-2)*math.cos(mid),
                              vertex[1] + (radius-2)*math.sin(mid))
         dx, dy = arc_target.x()-label_center.x(), arc_target.y()-label_center.y()
@@ -236,7 +259,6 @@ class ImageCanvas(QGraphicsView):
             line.setPen(QPen(color, 3.2))
             line.setZValue(9)
             self.scene().addItem(line)
-            # Small arrow head at the arc end.
             perp = QPointF(-uy, ux)
             tip = end
             p1 = QPointF(tip.x()-ux*10+perp.x()*5, tip.y()-uy*10+perp.y()*5)
@@ -247,33 +269,19 @@ class ImageCanvas(QGraphicsView):
             arrow.setZValue(9)
             self.scene().addItem(arrow)
 
-    def _draw_live_angles(self):
+    def _draw_live_angles(self, occupied=None):
         from .geometry import calculate_side
+        from .annotation_geometry import angle_annotation_specs
+        occupied = list(occupied or [])
         for side in ("Right", "Left"):
             p = {k.split(".", 1)[1]: v for k, v in self.points.items()
                  if k.startswith(side + ".")}
             if not p:
                 continue
-            values = calculate_side(p, self.pixel_spacing)
+            values = calculate_side(p, self.pixel_spacing, side=side)
             color = QColor(255, 255, 255) if side == "Right" else QColor(255, 220, 90)
-
-            def annotate(k1, k2, k3, k4, result_key, ray_a, ray_b):
-                if all(k in p for k in (k1, k2, k3, k4)) and values.get(result_key) is not None:
-                    vertex = self._line_intersection(p[k1], p[k2], p[k3], p[k4])
-                    if vertex is not None:
-                        self._add_angle_annotation(
-                            vertex, p[ray_a], p[ray_b],
-                            f"{result_key.replace('_deg','')}: {values[result_key]:.1f}°", color
-                        )
-
-            annotate("df_med", "df_lat", "tp_med", "tp_lat", "JLCA_unsigned_deg", "df_med", "tp_med")
-            annotate("femur_shaft_prox", "femur_shaft_dist", "df_med", "df_lat", "aLDFA_deg", "femur_shaft_prox", "df_med")
-            annotate("tibia_shaft_prox", "tibia_shaft_dist", "tp_med", "tp_lat", "aMPTA_deg", "tibia_shaft_prox", "tp_med")
-            annotate("hip", "femoral_knee", "df_med", "df_lat", "mLDFA_deg", "hip", "df_med")
-            annotate("tibial_knee", "ankle", "tp_med", "tp_lat", "mMPTA_deg", "ankle", "tp_med")
-            annotate("femur_shaft_prox", "femur_shaft_dist", "tibia_shaft_prox", "tibia_shaft_dist", "aTFA_lateral_deg", "femur_shaft_prox", "tibia_shaft_prox")
-            annotate("femur_shaft_prox", "femur_shaft_dist", "hip", "femoral_knee", "aMFA_deg", "femur_shaft_prox", "hip")
-            annotate("hip", "femoral_knee", "tibial_knee", "ankle", "Mechanical_TFA_deviation_deg", "hip", "ankle")
+            for spec in angle_annotation_specs(p, values, side):
+                self._add_angle_annotation(spec, color, occupied)
 
     def _scene_pos(self, event):
         return self.mapToScene(event.position().toPoint())
