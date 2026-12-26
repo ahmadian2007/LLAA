@@ -34,6 +34,7 @@ class ImageView(QGraphicsView):
     dragFinished = Signal(str)
     pairDrawn = Signal(float, float, float, float)
     hipCircleDrawn = Signal(float, float, float)
+    hipCircleRadiusChanged = Signal(float)
 
     def __init__(self):
         super().__init__()
@@ -100,16 +101,19 @@ class ImageView(QGraphicsView):
                 event.accept()
                 return
             if self.hip_circle_placement_enabled:
+                # v2.1 interaction: mouse-down fixes the centre; drag changes radius.
                 self._hip_circle_start = self.mapToScene(position)
+                self.pointClicked.emit(float(self._hip_circle_start.x()), float(self._hip_circle_start.y()))
                 self._hip_circle_preview = QGraphicsEllipseItem(
-                    self._hip_circle_start.x(), self._hip_circle_start.y(), 0, 0
+                    self._hip_circle_start.x() - 1, self._hip_circle_start.y() - 1, 2, 2
                 )
-                preview_pen = QPen(Qt.GlobalColor.green, 3, Qt.PenStyle.DashLine)
+                preview_pen = QPen(Qt.GlobalColor.white, 3, Qt.PenStyle.DashLine)
                 preview_pen.setCosmetic(True)
                 self._hip_circle_preview.setPen(preview_pen)
                 self._hip_circle_preview.setBrush(QBrush(Qt.BrushStyle.NoBrush))
                 self._hip_circle_preview.setZValue(200)
                 self.scene.addItem(self._hip_circle_preview)
+                self.hipCircleRadiusChanged.emit(1.0)
                 event.accept()
                 return
             if self.pair_placement_enabled:
@@ -120,7 +124,7 @@ class ImageView(QGraphicsView):
                     self._pair_start.x(), self._pair_start.y(),
                     self._pair_start.x(), self._pair_start.y()
                 )
-                preview_pen = QPen(Qt.GlobalColor.yellow, 3, Qt.PenStyle.DashLine)
+                preview_pen = QPen(Qt.GlobalColor.white, 3, Qt.PenStyle.DashLine)
                 preview_pen.setCosmetic(True)
                 self._pair_preview.setPen(preview_pen)
                 self._pair_preview.setZValue(200)
@@ -156,6 +160,7 @@ class ImageView(QGraphicsView):
                     self._hip_circle_start.y() - radius,
                     2 * radius, 2 * radius,
                 )
+            self.hipCircleRadiusChanged.emit(float(radius))
             event.accept()
             return
         if self._pair_dragging:
@@ -188,10 +193,7 @@ class ImageView(QGraphicsView):
             if self._hip_circle_preview is not None:
                 self.scene.removeItem(self._hip_circle_preview)
                 self._hip_circle_preview = None
-            if radius >= 5:
-                self.hipCircleDrawn.emit(float(start.x()), float(start.y()), float(radius))
-            else:
-                self.pointClicked.emit(float(start.x()), float(start.y()))
+            self.hipCircleDrawn.emit(float(start.x()), float(start.y()), float(max(radius, 1.0)))
             event.accept()
             return
         if event.button() == Qt.MouseButton.LeftButton and self._pair_dragging:
@@ -272,7 +274,13 @@ class ImageView(QGraphicsView):
                 ]
                 local_rect = text_item.boundingRect()
                 step = max(24, int(max(local_rect.width(), local_rect.height()) + 12))
-                grid = [
+                # Dedicated side gutters are the first fallback when local
+                # annotation positions are crowded around the joint.
+                rail_x = (-local_rect.width() - 22 if preferred_side_dx < 0 else w + 22)
+                rail_slots = [(rail_x, gy) for gy in range(
+                    8, max(9, h - int(local_rect.height()) - 4),
+                    max(30, int(local_rect.height()) + 12))]
+                grid = rail_slots + [
                     (gx, gy)
                     for gy in range(4, max(5, h - int(local_rect.height()) - 3), step)
                     for gx in (range(4, max(5, w - int(local_rect.width()) - 3), step)
@@ -380,7 +388,7 @@ class ImageView(QGraphicsView):
                         # existing label/arc or leaves the image bounds.
                         return
                     arc = QGraphicsPathItem(chosen_path)
-                    arc_pen = QPen(color, 5)
+                    arc_pen = QPen(Qt.GlobalColor.white, 5)
                     arc_pen.setCosmetic(True)
                     arc.setPen(arc_pen)
                     arc.setZValue(30)
@@ -422,7 +430,7 @@ class ImageView(QGraphicsView):
                     extra = (f"Mechanical TFA {mtfa:+.1f}° {direction}"
                              if mtfa is not None else None)
                     add_angle_arc(center, femoral_ray, tibial_ray, "HKA",
-                                  Qt.GlobalColor.yellow,
+                                  Qt.GlobalColor.white,
                                   values.get("HKA_included_angle_deg"), extra)
 
                 # Mechanical lateral distal femoral angle: femoral mechanical axis
@@ -434,7 +442,7 @@ class ImageView(QGraphicsView):
                                center[1] + xy("hip")[1] - xy("femoral_knee")[1])
                     joint_ray = (center[0] + lat[0] - med[0], center[1] + lat[1] - med[1])
                     add_angle_arc(center, fem_ray, joint_ray, "mLDFA",
-                                  Qt.GlobalColor.green, values.get("mLDFA_deg"))
+                                  Qt.GlobalColor.white, values.get("mLDFA_deg"))
 
                 # Anatomical lateral distal femoral angle: femoral shaft axis
                 # against the distal femoral joint line.
@@ -447,7 +455,7 @@ class ImageView(QGraphicsView):
                     )
                     joint_ray = (center[0] + lat[0] - med[0], center[1] + lat[1] - med[1])
                     add_angle_arc(center, anatomical_ray, joint_ray, "aLDFA",
-                                  Qt.GlobalColor.darkGreen, values.get("aLDFA_deg"))
+                                  Qt.GlobalColor.white, values.get("aLDFA_deg"))
 
                 # Mechanical medial proximal tibial angle: tibial mechanical axis
                 # against the proximal tibial joint line.
@@ -458,7 +466,7 @@ class ImageView(QGraphicsView):
                                center[1] + xy("ankle")[1] - xy("tibial_knee")[1])
                     joint_ray = (center[0] + med[0] - lat[0], center[1] + med[1] - lat[1])
                     add_angle_arc(center, tib_ray, joint_ray, "mMPTA",
-                                  Qt.GlobalColor.cyan, values.get("mMPTA_deg"))
+                                  Qt.GlobalColor.white, values.get("mMPTA_deg"))
 
                 # Anatomical medial proximal tibial angle: tibial shaft axis
                 # against the proximal tibial joint line.
@@ -471,7 +479,7 @@ class ImageView(QGraphicsView):
                     )
                     joint_ray = (center[0] + med[0] - lat[0], center[1] + med[1] - lat[1])
                     add_angle_arc(center, anatomical_ray, joint_ray, "aMPTA",
-                                  Qt.GlobalColor.darkCyan, values.get("aMPTA_deg"))
+                                  Qt.GlobalColor.white, values.get("aMPTA_deg"))
 
                 # Anatomical tibiofemoral angle: femoral and tibial shaft axes.
                 if all(k in side_points for k in ("femur_shaft_prox", "femur_shaft_dist",
@@ -484,7 +492,7 @@ class ImageView(QGraphicsView):
                     tib_anat = (center[0] + xy("tibia_shaft_dist")[0] - xy("tibia_shaft_prox")[0],
                                 center[1] + xy("tibia_shaft_dist")[1] - xy("tibia_shaft_prox")[1])
                     add_angle_arc(center, fem_anat, tib_anat, "aTFA",
-                                  Qt.GlobalColor.darkYellow, values.get("aTFA_lateral_deg"))
+                                  Qt.GlobalColor.white, values.get("aTFA_lateral_deg"))
 
                 # Anatomical-mechanical femoral angle: femoral mechanical and
                 # anatomical axes at the femoral knee centre.
@@ -497,7 +505,7 @@ class ImageView(QGraphicsView):
                         center[1] + xy("femur_shaft_prox")[1] - xy("femur_shaft_dist")[1],
                     )
                     add_angle_arc(center, mechanical_ray, anatomical_ray, "aMFA",
-                                  Qt.GlobalColor.darkMagenta, values.get("aMFA_deg"))
+                                  Qt.GlobalColor.white, values.get("aMFA_deg"))
 
                 # JLCA is intentionally shown without an arc; its signed value
                 # sits adjacent to the medial femoral/tibial joint-line markers.
@@ -512,7 +520,7 @@ class ImageView(QGraphicsView):
                         jlca_label, medial_anchor[0] - 18, medial_anchor[1],
                         [(-150, -12), (-150, 18), (18, -12), (18, 18),
                          (-210, -45), (24, 45)],
-                        Qt.GlobalColor.magenta, font_size=18
+                        Qt.GlobalColor.white, font_size=18
                     )
 
                 # Mechanical lateral distal tibial angle: tibial mechanical axis
@@ -524,7 +532,7 @@ class ImageView(QGraphicsView):
                                center[1] + xy("tibial_knee")[1] - xy("talar_dome_center")[1])
                     joint_ray = (center[0] + lat[0] - med[0], center[1] + lat[1] - med[1])
                     add_angle_arc(center, tib_ray, joint_ray, "mLDTA",
-                                  Qt.GlobalColor.darkCyan, values.get("mLDTA_deg"))
+                                  Qt.GlobalColor.white, values.get("mLDTA_deg"))
                 pairs = (
                     ("hip", "femoral_knee"), ("tibial_knee", "ankle"),
                     ("femur_shaft_prox", "femur_shaft_dist"),
@@ -536,7 +544,7 @@ class ImageView(QGraphicsView):
                         p1 = side_points[first].pixel_coordinates or (side_points[first].x, side_points[first].y)
                         p2 = side_points[second].pixel_coordinates or (side_points[second].x, side_points[second].y)
                         line = QGraphicsLineItem(p1[0], p1[1], p2[0], p2[1])
-                        line_pen = QPen(Qt.GlobalColor.cyan if "shaft" in first else Qt.GlobalColor.magenta, 4)
+                        line_pen = QPen(Qt.GlobalColor.white, 4)
                         line_pen.setCosmetic(True)
                         line.setPen(line_pen)
                         self.scene.addItem(line)
@@ -544,7 +552,7 @@ class ImageView(QGraphicsView):
                     hx, hy = xy("hip")
                     radius = float(hip_radii.get(side, 30.0))
                     circle = QGraphicsEllipseItem(hx - radius, hy - radius, 2 * radius, 2 * radius)
-                    circle_pen = QPen(Qt.GlobalColor.green, 3, Qt.PenStyle.DashLine)
+                    circle_pen = QPen(Qt.GlobalColor.white, 3, Qt.PenStyle.DashLine)
                     circle_pen.setCosmetic(True)
                     circle.setPen(circle_pen)
                     circle.setBrush(QBrush(Qt.BrushStyle.NoBrush))
@@ -555,10 +563,10 @@ class ImageView(QGraphicsView):
                     radius_handle = QGraphicsEllipseItem(-9, -9, 18, 18)
                     radius_handle.setPos(hx + radius, hy)
                     radius_handle.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
-                    radius_pen = QPen(Qt.GlobalColor.green, 2)
+                    radius_pen = QPen(Qt.GlobalColor.white, 2)
                     radius_pen.setCosmetic(True)
                     radius_handle.setPen(radius_pen)
-                    radius_handle.setBrush(QBrush(Qt.GlobalColor.darkYellow))
+                    radius_handle.setBrush(QBrush(Qt.GlobalColor.white))
                     radius_handle.setData(0, f"__hip_radius__.{side}")
                     radius_handle.setZValue(120)
                     self.scene.addItem(radius_handle)
@@ -567,7 +575,7 @@ class ImageView(QGraphicsView):
                 marker = QGraphicsEllipseItem(-8, -8, 16, 16)
                 marker.setPos(px, py)
                 marker.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
-                marker_color = Qt.GlobalColor.green if landmark.source == "manual" else Qt.GlobalColor.yellow
+                marker_color = Qt.GlobalColor.white
                 marker_pen = QPen(marker_color, 3)
                 marker_pen.setCosmetic(True)
                 marker.setPen(marker_pen)
@@ -629,6 +637,7 @@ class MainWindow(QMainWindow):
         self.image_view.dragFinished.connect(self._on_handle_drag_finished)
         self.image_view.pairDrawn.connect(self._on_pair_drawn)
         self.image_view.hipCircleDrawn.connect(self._on_hip_circle_drawn)
+        self.image_view.hipCircleRadiusChanged.connect(self._on_hip_circle_radius_changed)
         self.hip_radii: dict[str, float] = {}
         self.locked_views: set[str] = set()
         self.annotation_history = []
@@ -1126,6 +1135,16 @@ class MainWindow(QMainWindow):
             self.hip_radii.setdefault(f"{self.current_view_id}.{side}", 30.0)
         self._log(f"Placed {key} at pixel ({x:.1f}, {y:.1f}).")
 
+    def _on_hip_circle_radius_changed(self, radius: float):
+        if (not self.annotation_mode.isChecked() or self.current_view_id is None
+                or self.current_view_id in self.locked_views):
+            return
+        side = self.side_selector.currentData()
+        radius_key = f"{self.current_view_id}.{side}"
+        if self._drag_original is None:
+            self._drag_original = (self.current_view_id, f"__hip_radius__.{side}", self.hip_radii.get(radius_key))
+        self.hip_radii[radius_key] = max(1.0, min(300.0, float(radius)))
+
     def _on_hip_circle_drawn(self, x: float, y: float, radius: float):
         if not self.annotation_mode.isChecked() or self.current_view_pixels is None:
             return
@@ -1133,11 +1152,14 @@ class MainWindow(QMainWindow):
             self._log("Annotations are locked. Select Edit annotations first.")
             return
         side = self.side_selector.currentData()
-        self._place_landmark_at(side, "hip", x, y)
         self.hip_radii[f"{self.current_view_id}.{side}"] = max(5.0, min(300.0, radius))
+        if self._drag_original is not None:
+            view_id, original_key, previous = self._drag_original
+            self.annotation_history.append((view_id, original_key, previous))
+        self._drag_original = None
         self._show_current_view()
         self._refresh_live_measurements()
-        self._log(f"Placed femoral-head centre and fitted circle (radius {radius:.1f} px). Drag outward from the estimated centre; refine with the green radius handle.")
+        self._log(f"Femoral-head centre fixed on mouse-down; circle radius fitted by dragging ({radius:.1f} px). Adjust with the white radius handle.")
 
     def _on_pair_drawn(self, x1: float, y1: float, x2: float, y2: float):
         if not self.annotation_mode.isChecked() or self.current_view_pixels is None:
