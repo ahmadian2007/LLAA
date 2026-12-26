@@ -207,8 +207,11 @@ class MainWindow(QMainWindow):
             self._log(f"Stitch accepted={result.accepted}; source_count={len(self.images)}; diagnostics={result.diagnostics}")
             for transform in result.transforms:
                 self._log(f"{transform.source_id}: {transform.method}; matrix={transform.matrix_source_to_mosaic}")
+            self._log("IMPORTANT: registration acceptance is not measurement-geometry validation; this prototype does not authorize clinical measurements on the mosaic.")
             if not result.accepted:
                 QMessageBox.warning(self, "Review required", "Registration did not meet acceptance thresholds. The mosaic is displayed for inspection only; do not measure from it.")
+            else:
+                QMessageBox.information(self, "Registration completed", "The registration passed prototype quality thresholds. Physical measurement geometry is still unverified; do not use this mosaic for clinical measurements.")
         except Exception as exc:
             QMessageBox.critical(self, "Stitching failed", str(exc))
             self._log(f"STITCH FAILED: {exc}")
@@ -368,8 +371,15 @@ class MainWindow(QMainWindow):
                     "filename": image.path.name,
                     "calibration_status": image.geometry.calibration.status.value,
                     "calibration_source": image.geometry.calibration.source,
+                    "calibration_type": image.geometry.calibration.calibration_type,
+                    "calibration_description": image.geometry.calibration.description,
+                    "pixel_spacing": image.geometry.pixel_spacing,
+                    "image_position_patient": image.geometry.image_position_patient,
+                    "image_orientation_patient": image.geometry.image_orientation_patient,
+                    "frame_of_reference_uid": image.geometry.frame_of_reference_uid,
                 } for image in self.images
             },
+            "mosaic_transforms": [asdict(t) for t in self.stitch_result.transforms] if self.stitch_result else [],
             "manual_landmarks_by_view": {
                 view_id: [serialize(point) for point in points.values()]
                 for view_id, points in self.manual_landmarks.items()
@@ -395,14 +405,23 @@ class MainWindow(QMainWindow):
             provenance = {
                 "application": "LLAA 3.0.0a1",
                 "export_type": "display_mosaic_not_original_source_pixels",
-                "accepted_for_measurement": bool(self.stitch_result.accepted),
+                "registration_quality_accepted": bool(self.stitch_result.accepted),
+                "measurement_geometry_verified": bool(self.stitch_result.diagnostics.get("measurement_geometry_verified", False)),
+                "accepted_for_measurement": False,
                 "source_images": [
                     {
                         "source_id": image.source_id,
                         "filename": image.path.name,
                         "calibration_status": image.geometry.calibration.status.value,
                         "calibration_source": image.geometry.calibration.source,
+                        "rows": image.geometry.rows,
+                        "columns": image.geometry.columns,
                         "pixel_spacing": image.geometry.pixel_spacing,
+                        "imager_pixel_spacing": image.metadata.get("imager_pixel_spacing"),
+                        "pixel_spacing_calibration_type": image.geometry.calibration.calibration_type,
+                        "pixel_spacing_calibration_description": image.geometry.calibration.description,
+                        "image_position_patient": image.geometry.image_position_patient,
+                        "image_orientation_patient": image.geometry.image_orientation_patient,
                         "frame_of_reference_uid": image.geometry.frame_of_reference_uid,
                     } for image in self.images
                 ],
