@@ -49,6 +49,7 @@ python main.py
 ## Offline-first AI direction
 
 - No trained model is shipped in this branch; landmark AI remains a placeholder.
+- An open-source reuse assessment of SGR and AlignmentNet is documented in [docs/OPEN_SOURCE_REUSE_ASSESSMENT.md](docs/OPEN_SOURCE_REUSE_ASSESSMENT.md). SGR is the preferred research architecture candidate, but its published weights are research-only and CC BY-NC-SA 4.0; AlignmentNet is currently a methodological reference rather than a Windows runtime dependency.
 - Patient images, annotations, inference, training data and measurement calculations are intended to remain local.
 - The initial AI role is landmark suggestion only. A radiologist must review and approve every suggestion.
 - Stitching and landmark-detection models will be separate components with independent validation.
