@@ -50,7 +50,11 @@ def _mad(points, medial_unit):
     return float(np.dot(hip+t*axis-center,medial_unit))
 
 def calculate_side(points, spacing=None, side="Right", pixel_preview=False, calibration_verified=False):
-    """Calculate angles from named landmarks. spacing is (row_mm, column_mm)."""
+    """Calculate every angle whose own landmark dependencies are available.
+
+    spacing is (row_mm, column_mm). Missing unrelated landmarks do not block
+    an otherwise complete angle, enabling incremental live feedback.
+    """
     required=("hip","femoral_knee","tibial_knee","ankle","femur_shaft_prox",
               "femur_shaft_dist","tibia_shaft_prox","tibia_shaft_dist",
               "df_med","df_lat","tp_med","tp_lat")
@@ -70,63 +74,95 @@ def calculate_side(points, spacing=None, side="Right", pixel_preview=False, cali
         corrected=False
     else:
         raise ValueError("No PixelSpacing: pixel aspect ratio is unknown.")
-    out={"missing_landmarks":missing,"angle_geometry":"spacing_corrected" if corrected else "pixel_only_assumption"}
-    if missing:
-        out["blocked_reason"]="Missing landmarks: "+", ".join(missing)
-        return out
+
+    out={"missing_landmarks":missing,
+         "angle_geometry":"spacing_corrected" if corrected else "pixel_only_assumption"}
     side_factor=-1.0 if str(side).lower()=="right" else 1.0
-    fem_mech=p["hip"]-p["femoral_knee"]
-    tib_mech=p["ankle"]-p["tibial_knee"]
-    fem_anat=p["femur_shaft_prox"]-p["femur_shaft_dist"]
-    tib_anat=p["tibia_shaft_dist"]-p["tibia_shaft_prox"]
-    df_line=p["df_lat"]-p["df_med"]
-    tp_line=p["tp_lat"]-p["tp_med"]
-    hka_signed=((_signed_angle(fem_mech,tib_mech)-180.0+180.0)%360.0)-180.0
-    out["HKA_included_angle_deg"]=abs(_signed_angle(fem_mech,tib_mech))
-    out["Mechanical_TFA_deviation_deg"]=side_factor*hka_signed
-    out["Mechanical_alignment"]=("varus" if out["Mechanical_TFA_deviation_deg"]>0.05 else
-                                 "valgus" if out["Mechanical_TFA_deviation_deg"]< -0.05 else "neutral")
-    out["mLDFA_deg"]=_sector_angle(fem_mech,df_line,side)
-    out["aLDFA_deg"]=_sector_angle(fem_anat,df_line,side)
-    out["mMPTA_deg"]=_sector_angle(tib_mech,-tp_line,side)
-    out["aMPTA_deg"]=_sector_angle(tib_anat,-tp_line,side)
-    jlca=_signed_angle(df_line,tp_line)
-    out["JLCA_signed_deg"]=side_factor*jlca
-    out["JLCA_unsigned_deg"]=abs(jlca)
-    out["JLCA_direction"]=("medial convergence" if out["JLCA_signed_deg"]>0.05 else
-                           "lateral convergence" if out["JLCA_signed_deg"]< -0.05 else "parallel / negligible")
-    out["aTFA_lateral_deg"]=180.0-_acute_line_angle(fem_anat,tib_anat)
-    out["aMFA_deg"]=abs(_signed_angle(fem_anat,fem_mech))
-    distal_required=("dt_med","dt_lat","talar_dome_center")
-    if all(k in p for k in distal_required):
+
+    def has(*names):
+        return all(name in p for name in names)
+
+    if has("hip","femoral_knee","tibial_knee","ankle"):
+        fem_mech=p["hip"]-p["femoral_knee"]
+        tib_mech=p["ankle"]-p["tibial_knee"]
+        hka_signed=((_signed_angle(fem_mech,tib_mech)-180.0+180.0)%360.0)-180.0
+        out["HKA_included_angle_deg"]=abs(_signed_angle(fem_mech,tib_mech))
+        out["Mechanical_TFA_deviation_deg"]=side_factor*hka_signed
+        out["Mechanical_alignment"]=("varus" if out["Mechanical_TFA_deviation_deg"]>0.05 else
+                                     "valgus" if out["Mechanical_TFA_deviation_deg"]< -0.05 else "neutral")
+        out["Femoral_mechanical_length"]=_length(p["hip"],p["femoral_knee"])
+        out["Tibial_mechanical_length"]=_length(p["tibial_knee"],p["ankle"])
+
+    if has("hip","femoral_knee","df_med","df_lat"):
+        fem_mech=p["hip"]-p["femoral_knee"]
+        df_line=p["df_lat"]-p["df_med"]
+        out["mLDFA_deg"]=_sector_angle(fem_mech,df_line,side)
+    if has("femur_shaft_prox","femur_shaft_dist","df_med","df_lat"):
+        fem_anat=p["femur_shaft_prox"]-p["femur_shaft_dist"]
+        df_line=p["df_lat"]-p["df_med"]
+        out["aLDFA_deg"]=_sector_angle(fem_anat,df_line,side)
+    if has("ankle","tibial_knee","tp_med","tp_lat"):
+        tib_mech=p["ankle"]-p["tibial_knee"]
+        tp_line=p["tp_lat"]-p["tp_med"]
+        out["mMPTA_deg"]=_sector_angle(tib_mech,-tp_line,side)
+    if has("tibia_shaft_prox","tibia_shaft_dist","tp_med","tp_lat"):
+        tib_anat=p["tibia_shaft_dist"]-p["tibia_shaft_prox"]
+        tp_line=p["tp_lat"]-p["tp_med"]
+        out["aMPTA_deg"]=_sector_angle(tib_anat,-tp_line,side)
+    if has("df_med","df_lat","tp_med","tp_lat"):
+        df_line=p["df_lat"]-p["df_med"]
+        tp_line=p["tp_lat"]-p["tp_med"]
+        jlca=_signed_angle(df_line,tp_line)
+        out["JLCA_signed_deg"]=side_factor*jlca
+        out["JLCA_unsigned_deg"]=abs(jlca)
+        out["JLCA_direction"]=("medial convergence" if out["JLCA_signed_deg"]>0.05 else
+                               "lateral convergence" if out["JLCA_signed_deg"]< -0.05 else "parallel / negligible")
+    if has("femur_shaft_prox","femur_shaft_dist","tibia_shaft_prox","tibia_shaft_dist"):
+        fem_anat=p["femur_shaft_prox"]-p["femur_shaft_dist"]
+        tib_anat=p["tibia_shaft_dist"]-p["tibia_shaft_prox"]
+        out["aTFA_lateral_deg"]=180.0-_acute_line_angle(fem_anat,tib_anat)
+    if has("femur_shaft_prox","femur_shaft_dist","hip","femoral_knee"):
+        fem_anat=p["femur_shaft_prox"]-p["femur_shaft_dist"]
+        fem_mech=p["hip"]-p["femoral_knee"]
+        out["aMFA_deg"]=abs(_signed_angle(fem_anat,fem_mech))
+
+    distal_required=("dt_med","dt_lat","talar_dome_center","tibial_knee")
+    if has(*distal_required):
         distal_axis=p["tibial_knee"]-p["talar_dome_center"]
         distal_joint_line=p["dt_lat"]-p["dt_med"]
         out["mLDTA_deg"]=_sector_angle(distal_axis,distal_joint_line,side)
-        out["talar_to_ankle_center_offset"]=_length(p["talar_dome_center"],p["ankle"])
-        if out["talar_to_ankle_center_offset"] > 5.0:
-            out.setdefault("quality_flags",[]).append(
-                "Talar dome centre differs from ankle centre by more than 5 coordinate units; review distal reference."
-            )
+        if "ankle" in p:
+            out["talar_to_ankle_center_offset"]=_length(p["talar_dome_center"],p["ankle"])
+            if out["talar_to_ankle_center_offset"] > 5.0:
+                out.setdefault("quality_flags",[]).append(
+                    "Talar dome centre differs from ankle centre by more than 5 coordinate units; review distal reference."
+                )
     else:
         out["mLDTA_deg"]=None
         out["mLDTA_missing_landmarks"]=[k for k in distal_required if k not in p]
-    out["MAD_signed"]=_mad(p,_unit(p["tp_med"]-p["tp_lat"]))
-    out["MAD_unit"]="mm" if calibration_verified else ("unverified_spacing_units" if corrected else "pixels")
-    df_center=(p["df_med"]+p["df_lat"])/2.0
-    tp_center=(p["tp_med"]+p["tp_lat"])/2.0
-    out["Femoral_mechanical_length"]=_length(p["hip"],p["femoral_knee"])
-    out["Tibial_mechanical_length"]=_length(p["tibial_knee"],p["ankle"])
-    out["Femoral_joint_to_joint_length"]=_length(p["hip"],df_center)
-    out["Tibial_joint_to_joint_length"]=_length(tp_center,p["ankle"])
-    out["Femoral_anatomical_length_projected"] = out["Femoral_joint_to_joint_length"]
-    out["Tibial_anatomical_length_projected"] = out["Tibial_joint_to_joint_length"]
+
+    if has("hip","ankle","tp_med","tp_lat"):
+        medial_unit=_unit(p["tp_med"]-p["tp_lat"])
+        out["MAD_signed"]=_mad(p,medial_unit)
+        out["MAD_unit"]="mm" if calibration_verified else ("unverified_spacing_units" if corrected else "pixels")
+    if has("hip","df_med","df_lat"):
+        out["Femoral_joint_to_joint_length"]=_length(p["hip"],(p["df_med"]+p["df_lat"])/2.0)
+    if has("ankle","tp_med","tp_lat"):
+        out["Tibial_joint_to_joint_length"]=_length((p["tp_med"]+p["tp_lat"])/2.0,p["ankle"])
+    if "Femoral_joint_to_joint_length" in out:
+        out["Femoral_anatomical_length_projected"]=out["Femoral_joint_to_joint_length"]
+    if "Tibial_joint_to_joint_length" in out:
+        out["Tibial_anatomical_length_projected"]=out["Tibial_joint_to_joint_length"]
     out["length_unit"]="mm" if calibration_verified else ("unverified_spacing_units" if corrected else "pixels")
     out["conventions"]={"Mechanical_TFA_deviation":"positive varus; negative valgus",
         "JLCA_signed":"positive medial convergence; negative lateral convergence",
         "MAD_signed":"positive medial; negative lateral","laterality":str(side)}
-    out["quality_flags"]=["Research preview only; not validated for clinical decisions.",
-        "Confirm image-left/right corresponds to patient laterality before interpreting signed results."]
-    if not corrected: out["quality_flags"].append("Pixel-space only: pixel aspect ratio unknown; angle values may be geometrically distorted.")
+    out["quality_flags"]=out.get("quality_flags",[])+[
+        "Research preview only; not validated for clinical decisions.",
+        "Confirm image-left/right corresponds to patient laterality before interpreting signed results."
+    ]
+    if not corrected:
+        out["quality_flags"].append("Pixel-space only: pixel aspect ratio unknown; angle values may be geometrically distorted.")
     return out
 
 def calculate_mad(landmarks: dict[str,Landmark], calibration: CalibrationStatus) -> Measurement:
