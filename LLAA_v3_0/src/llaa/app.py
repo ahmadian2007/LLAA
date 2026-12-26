@@ -4,18 +4,19 @@ from __future__ import annotations
 
 import json
 import sys
+import math
 from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QAction, QImage, QPixmap, QPen, QBrush
+from PySide6.QtGui import QAction, QImage, QPixmap, QPen, QBrush, QPainterPath
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QGraphicsPixmapItem, QGraphicsScene,
     QGraphicsView, QMainWindow, QMessageBox, QSplitter, QTextEdit,
     QVBoxLayout, QHBoxLayout, QWidget, QLabel, QCheckBox, QComboBox, QPushButton,
-    QGraphicsEllipseItem, QGraphicsRectItem, QGraphicsSimpleTextItem, QGraphicsLineItem, QListWidget, QListWidgetItem,
+    QGraphicsEllipseItem, QGraphicsRectItem, QGraphicsSimpleTextItem, QGraphicsLineItem, QGraphicsPathItem, QListWidget, QListWidgetItem,
 )
 
 from llaa.dicom_io import load_image
@@ -76,6 +77,56 @@ class ImageView(QGraphicsView):
                 by_side.setdefault(side, {})[name] = landmark
             # Connected mechanical/anatomical axes and joint-line pairs.
             for side_points in by_side.values():
+                def xy(name):
+                    item = side_points[name]
+                    return item.pixel_coordinates or (item.x, item.y)
+
+                def add_angle_arc(center, ray_a, ray_b, label, color):
+                    ax, ay = ray_a[0] - center[0], ray_a[1] - center[1]
+                    bx, by = ray_b[0] - center[0], ray_b[1] - center[1]
+                    if math.hypot(ax, ay) < 1 or math.hypot(bx, by) < 1:
+                        return
+                    start = math.atan2(ay, ax)
+                    delta = math.atan2(ax * by - ay * bx, ax * bx + ay * by)
+                    radius = 34.0
+                    path = QPainterPath()
+                    for index in range(25):
+                        angle = start + delta * index / 24.0
+                        point = (center[0] + radius * math.cos(angle),
+                                 center[1] + radius * math.sin(angle))
+                        if index == 0:
+                            path.moveTo(*point)
+                        else:
+                            path.lineTo(*point)
+                    arc = QGraphicsPathItem(path)
+                    arc.setPen(QPen(color, 3))
+                    self.scene.addItem(arc)
+                    mid = start + delta / 2.0
+                    text = QGraphicsSimpleTextItem(label)
+                    text.setBrush(QBrush(color))
+                    text.setPos(center[0] + (radius + 7) * math.cos(mid),
+                                center[1] + (radius + 7) * math.sin(mid))
+                    self.scene.addItem(text)
+
+                if all(k in side_points for k in ("hip", "femoral_knee", "tibial_knee", "ankle")):
+                    fk, tk = xy("femoral_knee"), xy("tibial_knee")
+                    center = ((fk[0] + tk[0]) / 2.0, (fk[1] + tk[1]) / 2.0)
+                    add_angle_arc(center, xy("hip"), xy("ankle"), "HKA", Qt.GlobalColor.yellow)
+                if all(k in side_points for k in ("hip", "femoral_knee", "df_med", "df_lat")):
+                    center = ((xy("df_med")[0] + xy("df_lat")[0]) / 2.0,
+                              (xy("df_med")[1] + xy("df_lat")[1]) / 2.0)
+                    add_angle_arc(center, xy("hip"), xy("df_lat"), "mLDFA", Qt.GlobalColor.green)
+                if all(k in side_points for k in ("ankle", "tibial_knee", "tp_med", "tp_lat")):
+                    center = ((xy("tp_med")[0] + xy("tp_lat")[0]) / 2.0,
+                              (xy("tp_med")[1] + xy("tp_lat")[1]) / 2.0)
+                    add_angle_arc(center, xy("ankle"), xy("tp_med"), "mMPTA", Qt.GlobalColor.cyan)
+                if all(k in side_points for k in ("df_med", "df_lat", "tp_med", "tp_lat")):
+                    dfc = ((xy("df_med")[0] + xy("df_lat")[0]) / 2.0,
+                           (xy("df_med")[1] + xy("df_lat")[1]) / 2.0)
+                    tpc = ((xy("tp_med")[0] + xy("tp_lat")[0]) / 2.0,
+                           (xy("tp_med")[1] + xy("tp_lat")[1]) / 2.0)
+                    center = ((dfc[0] + tpc[0]) / 2.0, (dfc[1] + tpc[1]) / 2.0)
+                    add_angle_arc(center, xy("df_lat"), xy("tp_lat"), "JLCA", Qt.GlobalColor.magenta)
                 pairs = (
                     ("hip", "femoral_knee"), ("tibial_knee", "ankle"),
                     ("femur_shaft_prox", "femur_shaft_dist"),
