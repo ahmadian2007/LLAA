@@ -92,8 +92,17 @@ def load_dicom(path: str | Path) -> SourceImage:
         "modality": str(getattr(ds, "Modality", "")),
         "photometric_interpretation": str(getattr(ds, "PhotometricInterpretation", "")),
         "bits_stored": int(getattr(ds, "BitsStored", pixels.dtype.itemsize * 8)),
+        "pixel_representation": int(getattr(ds, "PixelRepresentation", 0)),
         "rescale_slope": float(getattr(ds, "RescaleSlope", 1.0)),
         "rescale_intercept": float(getattr(ds, "RescaleIntercept", 0.0)),
+        "window_center": [float(v) for v in ds.WindowCenter]
+            if hasattr(ds, "WindowCenter") and hasattr(ds.WindowCenter, "__iter__")
+            else ([float(ds.WindowCenter)] if hasattr(ds, "WindowCenter") else None),
+        "window_width": [float(v) for v in ds.WindowWidth]
+            if hasattr(ds, "WindowWidth") and hasattr(ds.WindowWidth, "__iter__")
+            else ([float(ds.WindowWidth)] if hasattr(ds, "WindowWidth") else None),
+        "voi_lut_function": str(getattr(ds, "VOILUTFunction", "LINEAR")),
+        "presentation_lut_shape": str(getattr(ds, "PresentationLUTShape", "")),
         "study_instance_uid": str(getattr(ds, "StudyInstanceUID", "")),
         "series_instance_uid": str(getattr(ds, "SeriesInstanceUID", "")),
         "sop_instance_uid": str(getattr(ds, "SOPInstanceUID", "")),
