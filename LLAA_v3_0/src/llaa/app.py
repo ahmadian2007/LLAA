@@ -47,7 +47,9 @@ class ImageView(QGraphicsView):
         self._press_position = None
         self._drag_key = None
         self._pan_last_position = None
-        self.pair_placement_enabled = False
+        # Dragging with the left button draws the currently selected paired line by default.
+        # A short left click still places the individually selected landmark.
+        self.pair_placement_enabled = True
         self._pair_start = None
         self._pair_dragging = False
 
@@ -142,6 +144,10 @@ class ImageView(QGraphicsView):
             self._pair_dragging = False
             if start is not None and (event.position().toPoint() - self.mapFromScene(start)).manhattanLength() > 5:
                 self.pairDrawn.emit(float(start.x()), float(start.y()), float(end.x()), float(end.y()))
+            elif start is not None:
+                # Preserve one-click placement for isolated landmarks while line drawing
+                # remains the default drag interaction.
+                self.pointClicked.emit(float(end.x()), float(end.y()))
             event.accept()
             return
         if event.button() == Qt.MouseButton.LeftButton and self._drag_key is not None:
@@ -495,7 +501,7 @@ class MainWindow(QMainWindow):
         for button in (zoom_in_button, zoom_out_button, fit_button, actual_size_button):
             view_controls.addWidget(button)
         layout.addLayout(view_controls)
-        layout.addWidget(QLabel("Pan: drag an empty image area. Zoom: mouse wheel or Zoom buttons."))
+        layout.addWidget(QLabel("Pan: middle-button drag. Zoom: mouse wheel or Zoom buttons."))
         controls = QHBoxLayout()
         controls.addWidget(QLabel("Image side"))
         self.side_selector = QComboBox()
@@ -517,7 +523,7 @@ class MainWindow(QMainWindow):
         self.landmark_selector.setMaximumHeight(210)
         self.landmark_selector.setToolTip("Choose the landmark that the next image click will place.")
         layout.addWidget(self.landmark_selector)
-        layout.addWidget(QLabel("Paired structures — click and drag"))
+        layout.addWidget(QLabel("Line placement — left-click and drag (default)"))
         self.pair_selector = QComboBox()
         self.pair_definitions = {
             "Femoral shaft axis — proximal to distal": ("femur_shaft_prox", "femur_shaft_dist"),
@@ -528,11 +534,9 @@ class MainWindow(QMainWindow):
         }
         for label, pair in self.pair_definitions.items():
             self.pair_selector.addItem(label, pair)
-        self.pair_mode = QCheckBox("Draw selected pair with one drag")
-        self.pair_mode.setToolTip("Drag from the first named endpoint to the second. Both landmarks are created together and remain independently draggable.")
-        self.pair_mode.toggled.connect(self._set_pair_placement_mode)
+        self.pair_selector.setToolTip("Choose which anatomical line a left-button drag will place. Both endpoints remain independently draggable.")
         layout.addWidget(self.pair_selector)
-        layout.addWidget(self.pair_mode)
+        layout.addWidget(QLabel("Drag to place both endpoints; a short click places the selected single landmark."))
         self.dependency_hint = QLabel(
             "Suggested order: femoral head centre → femoral/tibial knee centres → "
             "shaft axes → joint-line pairs → ankle/talar references. The hip circle follows the hip centre."
@@ -903,12 +907,6 @@ class MainWindow(QMainWindow):
                 self.annotation_history.append((view_id, original_key, previous))
         self._drag_original = None
         self._log(f"Adjusted annotation handle {key}.")
-
-    def _set_pair_placement_mode(self, enabled: bool):
-        self.image_view.pair_placement_enabled = bool(enabled)
-        self.landmark_selector.setEnabled(not enabled)
-        self.pair_selector.setEnabled(enabled)
-        self._log("Paired drag placement enabled." if enabled else "Single-landmark click placement enabled.")
 
     def _place_landmark_at(self, side: str, landmark_name: str, x: float, y: float):
         if self.current_view_pixels is None or self.current_view_id is None:
