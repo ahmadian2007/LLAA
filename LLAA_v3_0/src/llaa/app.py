@@ -15,7 +15,7 @@ from PySide6.QtCore import Qt, Signal, QRectF
 from PySide6.QtGui import QAction, QImage, QPixmap, QPen, QBrush, QPainterPath, QPainterPathStroker, QFont, QColor
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QGraphicsPixmapItem, QGraphicsScene, QGraphicsItem,
-    QGraphicsView, QMainWindow, QMessageBox, QSplitter, QTextEdit,
+    QGraphicsView, QMainWindow, QMessageBox, QSplitter, QTextEdit, QTableWidget, QTableWidgetItem,
     QVBoxLayout, QHBoxLayout, QWidget, QLabel, QCheckBox, QComboBox, QPushButton,
     QGraphicsEllipseItem, QGraphicsRectItem, QGraphicsSimpleTextItem, QGraphicsLineItem, QGraphicsPathItem, QListWidget, QListWidgetItem, QScrollArea,
 )
@@ -753,6 +753,43 @@ class MainWindow(QMainWindow):
         self.measurement_summary.setMaximumHeight(190)
         self.measurement_summary.setStyleSheet("QLabel { background: #202832; color: #f2f5f8; border: 1px solid #526170; border-radius: 5px; padding: 8px; font-size: 11pt; }")
         layout.addWidget(self.measurement_summary)
+
+        # Live, per-side angle tables refreshed whenever manual landmarks change.
+        self.angle_table_rows = [
+            ("HKA_included_angle_deg", "HKA", "Included angle between femoral and tibial mechanical axes."),
+            ("Mechanical_TFA_deviation_deg", "Mechanical TFA", "Signed mechanical tibiofemoral deviation; positive varus, negative valgus."),
+            ("mLDFA_deg", "mLDFA", "Mechanical lateral distal femoral angle."),
+            ("aLDFA_deg", "aLDFA", "Anatomical lateral distal femoral angle."),
+            ("mMPTA_deg", "mMPTA", "Mechanical medial proximal tibial angle."),
+            ("aMPTA_deg", "aMPTA", "Anatomical medial proximal tibial angle."),
+            ("JLCA_signed_deg", "JLCA", "Signed joint-line convergence angle; positive medial convergence."),
+            ("aTFA_lateral_deg", "aTFA", "Anatomical tibiofemoral angle."),
+            ("aMFA_deg", "aMFA", "Angle between femoral mechanical and anatomical axes."),
+            ("mLDTA_deg", "mLDTA", "Mechanical lateral distal tibial angle; requires distal plafond endpoints and talar dome centre."),
+        ]
+        self.angle_tables = {}
+        for side_key, side_title in (("image_left", "Image-left angles"),
+                                     ("image_right", "Image-right angles")):
+            layout.addWidget(QLabel(side_title))
+            table = QTableWidget(len(self.angle_table_rows), 3)
+            table.setHorizontalHeaderLabels(["Angle", "Value", "Status"])
+            table.verticalHeader().setVisible(False)
+            table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+            table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+            table.setAlternatingRowColors(True)
+            table.setMinimumHeight(245)
+            table.setMaximumHeight(300)
+            table.setColumnWidth(0, 112)
+            table.setColumnWidth(1, 82)
+            table.horizontalHeader().setStretchLastSection(True)
+            for row, (key, label, definition) in enumerate(self.angle_table_rows):
+                name_item = QTableWidgetItem(label)
+                name_item.setToolTip(definition)
+                table.setItem(row, 0, name_item)
+                table.setItem(row, 1, QTableWidgetItem("—"))
+                table.setItem(row, 2, QTableWidgetItem("Awaiting landmarks"))
+            self.angle_tables[side_key] = table
+            layout.addWidget(table)
         layout.addWidget(self.status)
         side_scroll = QScrollArea()
         side_scroll.setWidgetResizable(True)
@@ -1230,9 +1267,17 @@ class MainWindow(QMainWindow):
         self._show_current_view()
         self._refresh_live_measurements()
     def _refresh_live_measurements(self):
+        """Refresh both side-specific angle tables from the current source image."""
         if self.current_view_source is None or self.current_view_id is None:
-            self.measurement_summary.setText("Mosaic measurements are blocked until physical geometry is validated.")
+            self.measurement_summary.setText(
+                "Select an individual source radiograph. Measurements on stitched mosaics are blocked until physical geometry is validated."
+            )
+            for table in self.angle_tables.values():
+                for row in range(table.rowCount()):
+                    table.item(row, 1).setText("—")
+                    table.item(row, 2).setText("Mosaic / no source")
             return
+
         points = self.manual_landmarks.get(self.current_view_id, {})
         required = {
             "hip", "femoral_knee", "tibial_knee", "ankle",
@@ -1240,55 +1285,91 @@ class MainWindow(QMainWindow):
             "tibia_shaft_prox", "tibia_shaft_dist",
             "df_med", "df_lat", "tp_med", "tp_lat",
         }
-        summaries = []
         spacing = self.current_view_source.geometry.pixel_spacing
         calibration = self.current_view_source.geometry.calibration
-        for side_key, side_label in (("image_left", "Image-left"), ("image_right", "Image-right")):
+        calibrated = calibration.status.value in {
+            "verified_dicom_calibration", "manual_fiducial_calibration"
+        }
+        any_points = False
+        for side_key, table in self.angle_tables.items():
             side_points = {
                 name: points[f"{side_key}.{name}"]
                 for name in required | {"dt_med", "dt_lat", "talar_dome_center"}
                 if f"{side_key}.{name}" in points
             }
-            if not side_points:
-                continue
+            any_points = any_points or bool(side_points)
             missing = sorted(required - set(side_points))
-            if missing:
-                summaries.append(f"{side_label}: {len(missing)} landmarks remaining.")
+            if not side_points:
+                for row in range(table.rowCount()):
+                    table.item(row, 1).setText("—")
+                    table.item(row, 2).setText("Not started")
                 continue
             if spacing is None:
-                summaries.append(f"{side_label}: PixelSpacing missing; angles blocked.")
+                for row in range(table.rowCount()):
+                    table.item(row, 1).setText("—")
+                    table.item(row, 2).setText("PixelSpacing missing")
+                continue
+            if missing:
+                missing_text = ", ".join(missing)
+                distal = {"dt_med", "dt_lat", "talar_dome_center"}
+                distal_missing = sorted(distal - set(side_points))
+                for row, (key, label, definition) in enumerate(self.angle_table_rows):
+                    table.item(row, 1).setText("—")
+                    if key == "mLDTA_deg":
+                        status = ("Awaiting " + ", ".join(distal_missing)
+                                  if distal_missing else "Awaiting core landmarks")
+                    else:
+                        status = f"Awaiting core landmarks ({len(missing)} missing)"
+                    table.item(row, 2).setText(status)
+                    table.item(row, 2).setToolTip(
+                        "Required for the complete alignment calculation: " + missing_text
+                    )
                 continue
             try:
                 result = calculate_side(
                     side_points, spacing=spacing,
                     side="Right" if side_key == "image_right" else "Left",
-                    calibration_verified=calibration.status.value in {
-                        "verified_dicom_calibration", "manual_fiducial_calibration"
-                    },
+                    calibration_verified=calibrated,
                 )
-                mldta = result.get("mLDTA_deg")
-                summary = (
-                    f"{side_label}: HKA {result['HKA_included_angle_deg']:.1f}° | "
-                    f"mLDFA {result['mLDFA_deg']:.1f}° | mMPTA {result['mMPTA_deg']:.1f}° | "
-                    f"aLDFA {result['aLDFA_deg']:.1f}° | aMPTA {result['aMPTA_deg']:.1f}° | "
-                    f"JLCA {result['JLCA_signed_deg']:+.1f}° | "
-                    f"MAD {result['MAD_signed']:.1f} {result['MAD_unit']}"
-                )
-                if mldta is not None:
-                    summary += f" | mLDTA {mldta:.1f}°"
-                else:
-                    summary += " | mLDTA awaiting distal plafond and talar landmarks"
-                summaries.append(summary)
+                for row, (key, label, definition) in enumerate(self.angle_table_rows):
+                    value = result.get(key)
+                    value_item, status_item = table.item(row, 1), table.item(row, 2)
+                    if value is None:
+                        value_item.setText("—")
+                        status_item.setText("Optional landmarks needed")
+                        status_item.setToolTip(definition)
+                    else:
+                        value_item.setText(f"{value:+.1f}°" if key in {
+                            "Mechanical_TFA_deviation_deg", "JLCA_signed_deg"
+                        } else f"{value:.1f}°")
+                        status_item.setText("Calibrated" if calibrated else "Provisional")
+                        status_item.setToolTip(
+                            "Calculated with DICOM PixelSpacing. " +
+                            ("Physical calibration verified." if calibrated else
+                             "Physical calibration is unverified; not a clinical result.")
+                        )
             except Exception as exc:
-                summaries.append(f"{side_label}: preview unavailable ({exc}).")
-        if not summaries:
-            summaries = ["Place the required landmarks to calculate alignment angles."]
-        if spacing is not None and calibration.status.value not in {
-            "verified_dicom_calibration", "manual_fiducial_calibration"
-        }:
-            summaries.append("PROVISIONAL: spacing unverified; distances are not clinical mm values.")
-        summaries.append("Research preview only. Confirm patient laterality; no mosaic measurements.")
-        self.measurement_summary.setText("\n".join(summaries))
+                for row in range(table.rowCount()):
+                    table.item(row, 1).setText("—")
+                    table.item(row, 2).setText("Calculation blocked")
+                    table.item(row, 2).setToolTip(str(exc))
+
+        if not any_points:
+            self.measurement_summary.setText(
+                "Place landmarks on either side. Each side has its own live angle table."
+            )
+        elif spacing is None:
+            self.measurement_summary.setText(
+                "PixelSpacing is missing. Angle calculations are blocked because pixel aspect ratio is unknown."
+            )
+        elif not calibrated:
+            self.measurement_summary.setText(
+                "Live results are provisional: PixelSpacing is available, but physical calibration is unverified. Confirm patient laterality before interpreting signed results."
+            )
+        else:
+            self.measurement_summary.setText(
+                "Live angle preview. Confirm patient laterality and review all landmarks; research preview only, not validated for clinical decisions."
+            )
 
     def calculate_measurement_preview(self):
         if self.current_view_source is None or self.current_view_id is None:
