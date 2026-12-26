@@ -408,6 +408,7 @@ class MainWindow(QMainWindow):
             return
         self.results = calculate_all(self.points, self.scale)
         reference = {
+            "HKA_included_angle_deg": "Near 180°",
             "aTFA_lateral_deg": "173–175°",
             "aMFA_deg": "6 ± 1°",
             "mLDFA_deg": "87 ± 3°",
@@ -416,7 +417,7 @@ class MainWindow(QMainWindow):
             "aMPTA_deg": "87 ± 3°",
             "JLCA_signed_deg": "0–1° medial convergence; positive medial / negative lateral",
             "MAD_signed_mm": "4 ± 2 mm medial to knee centre",
-            "Mechanical_TFA_deviation_deg": "Near 0° deviation from straight alignment",
+            "Mechanical_TFA_deviation_deg": "Near 0°; positive varus / negative valgus",
         }
         lines = []
         for side, data in self.results.items():
