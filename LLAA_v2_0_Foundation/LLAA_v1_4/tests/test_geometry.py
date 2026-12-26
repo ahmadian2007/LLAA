@@ -36,6 +36,29 @@ class GeometryTests(unittest.TestCase):
                 self.assertAlmostEqual(result["JLCA_signed_deg"], 0.0)
                 self.assertEqual(result["missing_landmarks"], [])
 
+    def test_article_physiological_reference_geometry_both_sides(self):
+        # Approximate the article's physiological pattern:
+        # mLDFA 87°, aLDFA 81°, mMPTA 87°, aMPTA 87°,
+        # aMFA 6°, aTFA 174°, and a straight mechanical HKA.
+        for side in ("Right", "Left"):
+            lateral = -1 if side == "Right" else 1
+            p = normal_points(side)
+            p["hip"] = (lateral * 5.23, 0.14)
+            p["femur_shaft_prox"] = (lateral * 15.64, 1.23)
+            p["femur_shaft_dist"] = (0, 100)
+            p["ankle"] = (-lateral * 5.23, 200)
+            p["tibia_shaft_prox"] = (0, 102)
+            p["tibia_shaft_dist"] = (-lateral * 5.23, 200)
+            result = calculate_side(p, 1, side)
+            with self.subTest(side=side):
+                self.assertAlmostEqual(result["mLDFA_deg"], 87.0, delta=0.2)
+                self.assertAlmostEqual(result["aLDFA_deg"], 81.0, delta=0.2)
+                self.assertAlmostEqual(result["mMPTA_deg"], 87.0, delta=0.2)
+                self.assertAlmostEqual(result["aMPTA_deg"], 87.0, delta=0.2)
+                self.assertAlmostEqual(result["aMFA_deg"], 6.0, delta=0.2)
+                self.assertAlmostEqual(result["aTFA_lateral_deg"], 174.0, delta=0.2)
+                self.assertAlmostEqual(result["HKA_included_angle_deg"], 180.0, delta=0.2)
+
     def test_varus_positive_and_valgus_negative_both_sides(self):
         for side in ("Right", "Left"):
             medial = 1 if side == "Right" else -1
