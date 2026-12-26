@@ -33,6 +33,8 @@ py -3.14 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 pip install -e ".[dev,stitching]"
+# Optional, research-only AI inference (large PyTorch installation)
+pip install -e ".[ai-research]"
 python -m llaa
 ```
 
