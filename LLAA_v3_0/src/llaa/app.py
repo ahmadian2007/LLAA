@@ -22,7 +22,7 @@ from llaa.dicom_io import load_image
 from llaa.display import dicom_display_uint8, raster_display_uint8
 from llaa.domain import CoordinateFrame, Landmark, ReviewStatus, SourceImage
 from llaa.geometry import pixel_to_calibrated_mm
-from llaa.measurements import calculate_hka, calculate_mad
+from llaa.measurements import calculate_hka, calculate_mad, calculate_side
 from llaa.stitching import stitch_sequence
 
 
@@ -379,36 +379,65 @@ class MainWindow(QMainWindow):
                 "Measurements are blocked on the stitched mosaic because its physical measurement geometry is not verified.",
             )
             return
-        calibration = self.current_view_source.geometry.calibration.status
-        if calibration.value not in {"verified_dicom_calibration", "manual_fiducial_calibration"}:
-            QMessageBox.warning(
-                self, "Measurement unavailable",
-                "This image does not have verified calibration. Millimetre-valued measurements are blocked.",
-            )
-            return
         points = self.manual_landmarks.get(self.current_view_id, {})
         lines = ["PRELIMINARY RESEARCH PREVIEW — NOT A CLINICAL REPORT"]
-        for side in ("image_left", "image_right"):
-            required = {"hip", "ankle", "tp_med", "tp_lat", "femoral_knee", "tibial_knee"}
-            side_points = {
-                name: points[f"{side}.{name}"]
-                for name in required if f"{side}.{name}" in points
+        calibration = self.current_view_source.geometry.calibration
+        spacing = self.current_view_source.geometry.pixel_spacing
+        if spacing is None:
+            lines.append("PixelSpacing is absent. Angles are blocked because pixel aspect ratio is unknown.")
+        elif calibration.status.value not in {"verified_dicom_calibration", "manual_fiducial_calibration"}:
+            lines.append(
+                "PixelSpacing is present but calibration is unverified. Aspect-ratio-corrected angles "
+                "are provisional only; millimetre lengths and MAD are not clinically reportable."
+            )
+        for side_key, side_label in (("image_left", "Image-left"), ("image_right", "Image-right")):
+            required = {
+                "hip", "femoral_knee", "tibial_knee", "ankle",
+                "femur_shaft_prox", "femur_shaft_dist",
+                "tibia_shaft_prox", "tibia_shaft_dist",
+                "df_med", "df_lat", "tp_med", "tp_lat",
             }
-            if not required.issubset(side_points):
-                lines.append(f"{side}: incomplete. Place {', '.join(sorted(required - set(side_points)))}.")
+            side_points = {
+                name: points[f"{side_key}.{name}"]
+                for name in required if f"{side_key}.{name}" in points
+            }
+            if not side_points:
+                lines.append(f"{side_label}: no landmarks placed.")
+                continue
+            missing = sorted(required - set(side_points))
+            if missing:
+                lines.append(f"{side_label}: missing {', '.join(missing)}.")
+                continue
+            if spacing is None:
+                lines.append(f"{side_label}: angle calculation blocked; physical pixel aspect ratio is unknown.")
                 continue
             try:
-                mad = calculate_mad(side_points, calibration)
-                hka = calculate_hka(side_points, calibration)
-                lines.append(f"{side}: MAD={mad.value:.2f} {mad.unit}; HKA included angle={hka.value:.2f}°.")
-                lines.extend(f"  - {flag}" for flag in mad.quality_flags + hka.quality_flags)
+                result = calculate_side(
+                    side_points, spacing=spacing,
+                    side="Right" if side_key == "image_right" else "Left",
+                )
+                for name in (
+                    "HKA_included_angle_deg", "Mechanical_TFA_deviation_deg",
+                    "mLDFA_deg", "mMPTA_deg", "aLDFA_deg", "aMPTA_deg",
+                    "JLCA_signed_deg", "JLCA_unsigned_deg", "aTFA_lateral_deg", "aMFA_deg",
+                ):
+                    value = result.get(name)
+                    lines.append(f"{side_label} {name}: {value:.2f}°" if value is not None else f"{side_label} {name}: —")
+                lines.append(f"{side_label} MAD: {result['MAD_signed']:.2f} {result['MAD_unit']}")
+                for name in ("Femoral_mechanical_length", "Tibial_mechanical_length",
+                             "Femoral_joint_to_joint_length", "Tibial_joint_to_joint_length"):
+                    lines.append(f"{side_label} {name}: {result[name]:.2f} {result['length_unit']}")
+                lines.extend(f"  - {flag}" for flag in result.get("quality_flags", []))
+                if calibration.status.value not in {"verified_dicom_calibration", "manual_fiducial_calibration"}:
+                    lines.append("  - Provisional only: DICOM spacing/calibration is unverified.")
             except Exception as exc:
-                lines.append(f"{side}: calculation blocked: {exc}")
+                lines.append(f"{side_label}: calculation blocked: {exc}")
         lines.append(
-            "MAD sign is not yet mapped to medial/lateral by laterality. HKA is an unsigned included angle. "
-            "These values require clinical definition review and independent validation before clinical use."
+            "Image-left/right is not automatically equivalent to patient-left/right. Confirm laterality "
+            "before interpreting signed varus/valgus, JLCA or MAD. Anatomical and mechanical axes are distinct. "
+            "mLDTA remains unavailable until distal tibial joint-line and talar landmarks are added."
         )
-        message = "\n".join(lines)
+        message = "\\n".join(lines)
         self._log(message)
         QMessageBox.information(self, "Preliminary measurement preview", message)
 
