@@ -1,43 +1,68 @@
-# Lower Limb Alignment Analyzer (LLAA) v2.0 foundation
+# Lower Limb Alignment Analyzer (LLAA) — v2.1 development
 
-Windows research prototype. This release adds a modular foundation, conservative 2–3 exposure stitching, repaired zoom, and measurement-inclusive image export. It is not a validated medical device.
+Windows research prototype for full-length standing AP lower-limb alignment analysis. This is a development branch based on the v2.0 foundation, not a validated medical device.
 
 ## Windows startup
-1. Install Python 3.11 64-bit.
-2. Double-click `Start_LLAA.bat`. It launches PowerShell with a process-scoped execution-policy bypass, creates/activates `.venv`, installs requirements, and starts LLAA.
 
-Manual PowerShell equivalent (run from this folder):
+1. Install **Python 3.14 (64-bit)** and ensure the Python launcher (`py`) can locate it.
+2. Double-click `Start_LLAA.bat`.
+3. The PowerShell launcher applies a process-scoped execution-policy bypass, creates or validates `.venv` using Python 3.14, activates it, installs requirements and launches LLAA.
+
+If the existing `.venv` was created with another Python minor version, delete that environment folder and restart. The launcher deliberately refuses to silently reuse an incompatible environment.
+
+Manual PowerShell equivalent (from this folder):
+
 ```powershell
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-py -3.11 -m venv .venv
+py -3.14 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 python main.py
 ```
 
-## Stitching workflow
-- Choose `Stitch 2–3 exposures`; select files in proximal-to-distal order.
-- The algorithm estimates a conservative partial-affine transform from overlapping image features.
-- Scale changes beyond ±2%, rotations beyond 3°, low-confidence matches, and implausible overlap are rejected.
-- Feather blending affects only the overlap region; no local/non-rigid warping is performed.
-- DICOM PixelSpacing is carried forward only when all exposures have consistent spacing within 1%. Otherwise physical calibration is withheld.
-- Inspect the whole image and overlap regions before landmark placement. No radiograph test set was available for this build; synthetic tests do not establish clinical stitching accuracy.
+## Current workflow
 
-## Export
-- `Export annotated PNG + measurements`: landmarks, axes and labels on the image, plus a separate footer with available values.
-- `Export clean image`: original radiograph without annotations.
-- Labels have no opaque black backing. The report image embedded in DOCX includes the measurement footer.
+- Open one radiograph, or use **Stitch 2–3 exposures** to select exposures in proximal-to-distal order.
+- Stitching uses feature-based partial-affine registration with conservative limits. It refuses low-confidence or implausible registration rather than forcing alignment.
+- Before a proposed stitched image becomes active, the user must explicitly accept or reject it. Registration metrics are shown in the approval prompt.
+- After image acceptance, select Edit landmarks, place/correct landmarks, then Finish / Lock before calculating and exporting measurements.
+- Export annotated PNG with a measurement footer, clean PNG, or editable DOCX report.
 
-## Zoom/navigation
-- Wheel zoom is pointer-centred; toolbar zoom buttons work; Fit/Reset returns to full image.
-- Zoom is clamped to 0.04×–20×. Middle-button drag pans. Landmark editing remains controlled by Edit/Finish.
+## Stitching limitations
+
+- 2–3 overlapping exposures are supported by the current registration engine.
+- Estimated translation, rotation, scale, overlap and registration confidence are calculated.
+- Scale changes outside ±2%, rotations beyond 3°, low-confidence matches, and implausible overlap are rejected.
+- Feather blending affects the overlap; no local/non-rigid warping is performed.
+- DICOM PixelSpacing is carried forward only when all exposures have consistent spacing within 1%. Verify independently before physical measurements.
+- **The current approval prompt is not yet a full visual side-by-side overlap-review workspace and does not provide manual transform correction.** This remains a v2.1 development requirement.
+- No representative clinical CR/DR stitching validation set is included. Synthetic tests do not establish clinical stitching accuracy.
+
+## Measurement and export
+
+- Measurement calculations use the deterministic geometry module and preserve separate DICOM row/column spacing.
+- MAD is reported in millimetres only when physical calibration and a valid medial/lateral joint-line orientation are available.
+- Exported angle callouts have been enlarged and changed to white text with dark outlines. JLCA receives a larger export arc, but exact medial joint-line anchoring still requires review.
+- Review laterality, landmark placement, calibration, angle conventions and reference ranges before accepting results.
+
+## Offline-first AI direction
+
+- No trained model is shipped in this branch; landmark AI remains a placeholder.
+- Patient images, annotations, inference, training data and measurement calculations are intended to remain local.
+- The initial AI role is landmark suggestion only. A radiologist must review and approve every suggestion.
+- Stitching and landmark-detection models will be separate components with independent validation.
 
 ## Tests
-Run `python -m unittest discover -s tests -v`. Tests include existing measurement geometry and synthetic stitching checks.
 
-## Clinical safety and limitations
-- AI detection remains a placeholder; no trained model is shipped.
-- Stitching is feature-based and may fail on low-texture, collimated, rotated, differently exposed or substantially distorted radiographs. Failure is preferred over forced alignment.
-- Real CR/DR stitching, calibration preservation, Windows GUI interactions, and measurement validity require testing with representative local data and acquisition systems.
-- A radiologist must verify image geometry, landmarks, laterality, calibration and measurements. Do not use as the sole basis for diagnosis or surgical planning.
+Run:
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
+Tests must be run on the target Windows/Python 3.14 environment before relying on this build. No Windows GUI execution or clinical-image validation is claimed by this repository update.
+
+## Clinical safety
+
+This software is a research prototype and is not a validated medical device. Stitching may fail on low-texture, collimated, rotated, differently exposed or geometrically incompatible radiographs. A radiologist must independently verify image geometry, overlap anatomy, laterality, calibration, landmarks and measurements. Do not use this software as the sole basis for diagnosis or surgical planning.
