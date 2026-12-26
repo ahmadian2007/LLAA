@@ -15,6 +15,76 @@ from .reporting import export_docx
 from .stitching import stitch_exposures, StitchError
 
 
+class StitchReviewDialog(QDialog):
+    """Visual source/panorama review with explicit radiologist acceptance."""
+    def __init__(self, images, panorama, metadata, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Stitch review — radiologist approval required")
+        self.resize(1250, 850)
+        layout = QVBoxLayout(self)
+        notice = QLabel(
+            "Inspect each exposure and the proposed panorama, especially overlap regions "
+            "and bone contours. Acceptance is a workflow gate, not proof of geometric accuracy."
+        )
+        notice.setWordWrap(True)
+        notice.setStyleSheet("font-weight: 700; padding: 6px;")
+        layout.addWidget(notice)
+        grid = QGridLayout()
+        for index, image in enumerate(images):
+            grid.addWidget(self._preview("Exposure {}".format(index + 1), image), 0, index)
+        grid.addWidget(self._preview("Proposed panorama", panorama), 1, 0, 1, len(images))
+        layout.addLayout(grid, 1)
+        details = []
+        for r in metadata.get("pairwise", []):
+            details.append(
+                "Exposure {}: confidence {:.0%}; inliers {}; rotation {:.2f}°; "
+                "scale {:.4f}; overlap {:.0%}; translation {}".format(
+                    r["exposure"], r["confidence"], r["inliers"], r["rotation_deg"],
+                    r["scale"], r["overlap_fraction"], r["translation_px"]
+                )
+            )
+        details.append(metadata.get("calibration_warning") or
+                       "Input PixelSpacing values agree; independent physical verification remains required.")
+        metrics = QLabel("\\n".join(details))
+        metrics.setWordWrap(True)
+        metrics.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        layout.addWidget(metrics)
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        reject = QPushButton("Reject panorama")
+        accept = QPushButton("Accept for landmark analysis")
+        accept.setDefault(True)
+        reject.clicked.connect(self.reject)
+        accept.clicked.connect(self.accept)
+        buttons.addWidget(reject)
+        buttons.addWidget(accept)
+        layout.addLayout(buttons)
+
+    @staticmethod
+    def _preview(title, array):
+        panel = QWidget()
+        box = QVBoxLayout(panel)
+        heading = QLabel(title)
+        heading.setAlignment(Qt.AlignCenter)
+        heading.setStyleSheet("font-weight: 700;")
+        view = QLabel()
+        view.setAlignment(Qt.AlignCenter)
+        view.setMinimumSize(320, 260)
+        view.setStyleSheet("background: #202020; border: 1px solid #777;")
+        a = np.asarray(array)
+        if a.ndim == 2:
+            q = QImage(a.data, a.shape[1], a.shape[0], a.strides[0], QImage.Format_Grayscale8).copy()
+        else:
+            rgb = a if a.shape[2] == 3 else cv2.cvtColor(a, cv2.COLOR_BGR2RGB)
+            q = QImage(rgb.data, rgb.shape[1], rgb.shape[0], 3 * rgb.shape[1], QImage.Format_RGB888).copy()
+        view.setPixmap(QPixmap.fromImage(q).scaled(
+            560, 500, Qt.KeepAspectRatio, Qt.SmoothTransformation
+        ))
+        box.addWidget(heading)
+        box.addWidget(view, 1)
+        return panel
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -259,28 +329,9 @@ class MainWindow(QMainWindow):
             images = [item[0] for item in loaded]
             spacings = [item[1] for item in loaded]
             panorama, meta = stitch_exposures(images, spacings)
-            # Do not expose the proposed panorama until explicit radiologist acceptance.
-            details = []
-            for r in meta.get("pairwise", []):
-                details.append(
-                    "Exposure {}: confidence {:.0%}, inliers {}, rotation {:.2f}°, "
-                    "scale {:.4f}, overlap {:.0%}, translation {}".format(
-                        r["exposure"], r["confidence"], r["inliers"],
-                        r["rotation_deg"], r["scale"], r["overlap_fraction"],
-                        r["translation_px"]
-                    )
-                )
-            warning = meta.get("calibration_warning") or "Input PixelSpacing values agree; independently verify calibration."
-            answer = QMessageBox.question(
-                self, "Review stitched image",
-                "Combined {} exposures.\n\n{}\n\n{}\n\n"
-                "Accept this panorama for landmark analysis? Rejecting discards it. "
-                "Inspect all anatomy and overlap regions.".format(
-                    meta["exposure_count"], "\n".join(details), warning
-                ),
-                QMessageBox.Yes | QMessageBox.No, QMessageBox.No
-            )
-            if answer != QMessageBox.Yes:
+            # Keep source exposures and proposal visible until explicit radiologist acceptance.
+            review = StitchReviewDialog(images, panorama, meta, self)
+            if review.exec() != QDialog.Accepted:
                 self.status.setText("Stitch rejected. Proposed panorama discarded.")
                 return
             self.rgb = panorama
