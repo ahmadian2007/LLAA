@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 from llaa.dicom_io import load_image
 from llaa.domain import CoordinateFrame, Landmark, ReviewStatus, SourceImage
 from llaa.geometry import pixel_to_calibrated_mm
+from llaa.measurements import calculate_hka, calculate_mad
 from llaa.stitching import stitch_sequence
 
 
@@ -127,6 +128,9 @@ class MainWindow(QMainWindow):
         self.export_annotations_button = QPushButton("Export annotations…")
         self.export_annotations_button.clicked.connect(self.export_annotations)
         layout.addWidget(self.export_annotations_button)
+        self.measure_button = QPushButton("Calculate MAD / HKA preview")
+        self.measure_button.clicked.connect(self.calculate_measurement_preview)
+        layout.addWidget(self.measure_button)
         layout.addWidget(self.status)
         splitter.addWidget(panel)
         splitter.setSizes([1000, 400])
@@ -299,6 +303,46 @@ class MainWindow(QMainWindow):
         self.manual_landmarks.setdefault(self.current_view_id or "", {})[key] = point
         self._show_current_view()
         self._log(f"Placed {key} at pixel ({x:.1f}, {y:.1f}); coordinate frame={frame.value}.")
+
+    def calculate_measurement_preview(self):
+        if self.current_view_source is None or self.current_view_id is None:
+            QMessageBox.warning(
+                self, "Measurement unavailable",
+                "Measurements are blocked on the stitched mosaic because its physical measurement geometry is not verified.",
+            )
+            return
+        calibration = self.current_view_source.geometry.calibration.status
+        if calibration.value not in {"verified_dicom_calibration", "manual_fiducial_calibration"}:
+            QMessageBox.warning(
+                self, "Measurement unavailable",
+                "This image does not have verified calibration. Millimetre-valued measurements are blocked.",
+            )
+            return
+        points = self.manual_landmarks.get(self.current_view_id, {})
+        lines = ["PRELIMINARY RESEARCH PREVIEW — NOT A CLINICAL REPORT"]
+        for side in ("image_left", "image_right"):
+            required = {"hip", "ankle", "tp_med", "tp_lat", "femoral_knee", "tibial_knee"}
+            side_points = {
+                name: points[f"{side}.{name}"]
+                for name in required if f"{side}.{name}" in points
+            }
+            if not required.issubset(side_points):
+                lines.append(f"{side}: incomplete. Place {', '.join(sorted(required - set(side_points)))}.")
+                continue
+            try:
+                mad = calculate_mad(side_points, calibration)
+                hka = calculate_hka(side_points, calibration)
+                lines.append(f"{side}: MAD={mad.value:.2f} {mad.unit}; HKA included angle={hka.value:.2f}°.")
+                lines.extend(f"  - {flag}" for flag in mad.quality_flags + hka.quality_flags)
+            except Exception as exc:
+                lines.append(f"{side}: calculation blocked: {exc}")
+        lines.append(
+            "MAD sign is not yet mapped to medial/lateral by laterality. HKA is an unsigned included angle. "
+            "These values require clinical definition review and independent validation before clinical use."
+        )
+        message = "\n".join(lines)
+        self._log(message)
+        QMessageBox.information(self, "Preliminary measurement preview", message)
 
     def export_annotations(self):
         if not self.manual_landmarks and not self.ai_suggestions:
