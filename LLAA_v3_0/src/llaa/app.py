@@ -409,7 +409,7 @@ class ImageView(QGraphicsView):
                     add_readable_label(
                         text, label_x, label_y,
                         [(18, -24), (18, 12), (-210, -24), (-210, 12)],
-                        color, font_size=18
+                        Qt.GlobalColor.white, font_size=18
                     )
 
                 values = angle_values.get(side_name, {})
