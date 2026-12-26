@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 
 from llaa.dicom_io import load_image
 from llaa.domain import SourceImage
-from llaa.stitching import stitch_pair
+from llaa.stitching import stitch_sequence
 
 
 class ImageView(QGraphicsView):
@@ -66,7 +66,7 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(splitter)
         self._build_menu()
         self._log("LLAA 3.0 rewrite initialized. Patient data remain local.")
-        self._log("Load two exposures to test the constrained stitching prototype.")
+        self._log("Load two or more exposures in acquisition order to test sequential constrained stitching.")
 
     def _build_menu(self):
         file_menu = self.menuBar().addMenu("&File")
@@ -111,14 +111,14 @@ class MainWindow(QMainWindow):
 
     def run_stitch(self):
         if len(self.images) != 2:
-            QMessageBox.information(self, "Stitching", "Load exactly two exposures for this prototype.")
+            QMessageBox.information(self, "Stitching", "Load at least two exposures in acquisition order.")
             return
         try:
-            result = stitch_pair(self.images[0], self.images[1])
+            result = stitch_sequence(self.images)
             self.mosaic = result.pixels
             self.stitch_result = result
             self.image_view.show_array(result.pixels)
-            self._log(f"Stitch accepted={result.accepted}; diagnostics={result.diagnostics}")
+            self._log(f"Stitch accepted={result.accepted}; source_count={len(self.images)}; diagnostics={result.diagnostics}")
             for transform in result.transforms:
                 self._log(f"{transform.source_id}: {transform.method}; matrix={transform.matrix_source_to_mosaic}")
             if not result.accepted:
