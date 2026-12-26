@@ -6,14 +6,14 @@ from datetime import datetime
 
 MEASUREMENTS = [
     ("HKA", "HKA_included_angle_deg", "Mechanical hip–knee–ankle included angle (°)", "Near 180°"),
-    ("HKA dev.", "Mechanical_TFA_deviation_deg", "Deviation from straight mechanical alignment (°)", "Near 0°"),
+    ("HKA dev.", "Mechanical_TFA_deviation_deg", "Deviation from straight mechanical alignment (°)", "Near 0°; + varus / − valgus"),
     ("aTFA", "aTFA_lateral_deg", "Anatomical tibiofemoral angle, lateral (°)", "173–175°"),
     ("aMFA", "aMFA_deg", "Anatomical–mechanical femoral angle (°)", "6 ± 1°"),
     ("mLDFA", "mLDFA_deg", "Mechanical lateral distal femoral angle (°)", "87 ± 3°"),
     ("mMPTA", "mMPTA_deg", "Mechanical medial proximal tibial angle (°)", "87 ± 3°"),
     ("aLDFA", "aLDFA_deg", "Anatomical lateral distal femoral angle (°)", "81 ± 2°"),
     ("aMPTA", "aMPTA_deg", "Anatomical medial proximal tibial angle (°)", "87 ± 3°"),
-    ("JLCA", "JLCA_unsigned_deg", "Joint line convergence angle, unsigned (°)", "0–1° medial convergence"),
+    ("JLCA", "JLCA_signed_deg", "Joint line convergence angle (°)", "0–1° medial convergence; + medial / − lateral"),
     ("MAD", "MAD_signed_mm", "Mechanical axis deviation (mm)", "+ medial / − lateral; physiological mean about +4 mm"),
     ("FL", "Femoral_length_mm", "Femoral segment length (mm)", "—"),
     ("TL", "Tibial_length_mm", "Tibial segment length (mm)", "—"),
@@ -70,7 +70,9 @@ def export_docx(path, results, image_path=None):
             cells = table.add_row().cells
             cells[0].text = abbr
             if isinstance(value, (int, float)):
-                cells[1].text = f"{value:+.1f}" if key == "MAD_signed_mm" else f"{value:.1f}"
+                cells[1].text = (f"{value:+.1f}" if key in
+                                 ("MAD_signed_mm", "Mechanical_TFA_deviation_deg", "JLCA_signed_deg")
+                                 else f"{value:.1f}")
             else:
                 cells[1].text = "Not available"
             cells[2].text = reference
@@ -105,10 +107,11 @@ def export_docx(path, results, image_path=None):
     doc.add_paragraph(
         "MAD is reported only in millimetres when physical calibration is available. "
         "Positive MAD indicates the mechanical axis is medial to the tibial knee centre; "
-        "negative MAD indicates it is lateral. Medial/lateral orientation is derived from "
-        "the medial-to-lateral direction of the drawn joint line. DICOM row and column "
-        "PixelSpacing are applied separately. MAD is withheld when calibration or a valid "
-        "joint-line orientation is unavailable. JLCA remains unsigned in this version."
+        "negative MAD indicates it is lateral. Mechanical TFA deviation is positive for "
+        "varus and negative for valgus. JLCA is positive for medial convergence and negative "
+        "for lateral convergence. Medial/lateral orientation is derived from the ordered "
+        "medial-to-lateral joint-line endpoints. DICOM row and column PixelSpacing are "
+        "applied separately. MAD is withheld without physical calibration."
     )
     doc.add_paragraph(
         "Research prototype only. Verify all landmarks, laterality, limb positioning, "
