@@ -9,27 +9,46 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QAction, QImage, QPixmap, QPen, QBrush
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QGraphicsPixmapItem, QGraphicsScene,
     QGraphicsView, QMainWindow, QMessageBox, QSplitter, QTextEdit,
-    QVBoxLayout, QWidget, QLabel,
+    QVBoxLayout, QHBoxLayout, QWidget, QLabel, QCheckBox, QComboBox, QPushButton,
     QGraphicsEllipseItem, QGraphicsRectItem, QGraphicsSimpleTextItem,
+)
 )
 
 from llaa.dicom_io import load_image
-from llaa.domain import SourceImage
+from llaa.domain import CoordinateFrame, Landmark, ReviewStatus, SourceImage
+from llaa.geometry import pixel_to_calibrated_mm
 from llaa.stitching import stitch_sequence
 
 
 class ImageView(QGraphicsView):
+    pointClicked = Signal(float, float)
+
     def __init__(self):
         super().__init__()
         self.scene = QGraphicsScene(self)
         self.setScene(self.scene)
         self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
+        self._press_position = None
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._press_position = event.position().toPoint()
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self._press_position is not None:
+            position = event.position().toPoint()
+            if (position - self._press_position).manhattanLength() <= 4:
+                scene_position = self.mapToScene(position)
+                self.pointClicked.emit(float(scene_position.x()), float(scene_position.y()))
+        self._press_position = None
+        super().mouseReleaseEvent(event)
 
     def show_array(self, pixels: np.ndarray, landmarks=None, rois=None):
         x = pixels.astype(np.float32)
@@ -50,13 +69,15 @@ class ImageView(QGraphicsView):
                     self.scene.addItem(rect)
         if landmarks:
             for landmark in landmarks:
-                marker = QGraphicsEllipseItem(landmark.x - 6, landmark.y - 6, 12, 12)
-                marker.setPen(QPen(Qt.GlobalColor.yellow, 2))
+                px, py = landmark.pixel_coordinates or (landmark.x, landmark.y)
+                marker = QGraphicsEllipseItem(px - 6, py - 6, 12, 12)
+                marker_color = Qt.GlobalColor.green if landmark.source == "manual" else Qt.GlobalColor.yellow
+                marker.setPen(QPen(marker_color, 2))
                 marker.setBrush(QBrush(Qt.BrushStyle.NoBrush))
                 self.scene.addItem(marker)
                 label = QGraphicsSimpleTextItem(landmark.key)
-                label.setBrush(QBrush(Qt.GlobalColor.yellow))
-                label.setPos(landmark.x + 8, landmark.y + 4)
+                label.setBrush(QBrush(marker_color))
+                label.setPos(px + 8, py + 4)
                 self.scene.addItem(label)
         self.fitInView(self.scene.itemsBoundingRect(), Qt.AspectRatioMode.KeepAspectRatio)
 
@@ -71,7 +92,13 @@ class MainWindow(QMainWindow):
         self.stitch_result = None
         self.etro_pipeline = None
         self.ai_suggestions = []
+        self.manual_landmarks: dict[str, dict[str, Landmark]] = {}
+        self.current_view_id: str | None = None
+        self.current_view_source: SourceImage | None = None
+        self.current_view_pixels: np.ndarray | None = None
+        self.current_rois = None
         self.image_view = ImageView()
+        self.image_view.pointClicked.connect(self._on_canvas_click)
         self.status = QTextEdit()
         self.status.setReadOnly(True)
         self.status.setMaximumHeight(180)
@@ -80,6 +107,27 @@ class MainWindow(QMainWindow):
         panel = QWidget()
         layout = QVBoxLayout(panel)
         layout.addWidget(QLabel("Study workflow"))
+        controls = QHBoxLayout()
+        controls.addWidget(QLabel("Image side"))
+        self.side_selector = QComboBox()
+        self.side_selector.addItem("Image-left", "image_left")
+        self.side_selector.addItem("Image-right", "image_right")
+        controls.addWidget(self.side_selector)
+        controls.addWidget(QLabel("Landmark"))
+        self.landmark_selector = QComboBox()
+        self.landmark_selector.addItems([
+            "hip", "femoral_knee", "tibial_knee", "ankle",
+            "femur_shaft_prox", "femur_shaft_dist",
+            "tibia_shaft_prox", "tibia_shaft_dist",
+            "df_med", "df_lat", "tp_med", "tp_lat",
+        ])
+        controls.addWidget(self.landmark_selector)
+        layout.addLayout(controls)
+        self.annotation_mode = QCheckBox("Manual landmark placement (click image)")
+        layout.addWidget(self.annotation_mode)
+        self.export_annotations_button = QPushButton("Export annotations…")
+        self.export_annotations_button.clicked.connect(self.export_annotations)
+        layout.addWidget(self.export_annotations_button)
         layout.addWidget(self.status)
         splitter.addWidget(panel)
         splitter.setSizes([1000, 400])
@@ -130,8 +178,14 @@ class MainWindow(QMainWindow):
         self.images = loaded
         self.mosaic = None
         self.stitch_result = None
+        self.manual_landmarks.clear()
+        self.ai_suggestions = []
+        self.current_rois = None
         if loaded:
-            self.image_view.show_array(loaded[0].pixels)
+            self.current_view_id = loaded[0].source_id
+            self.current_view_source = loaded[0]
+            self.current_view_pixels = loaded[0].pixels
+            self._show_current_view()
 
     def run_stitch(self):
         if len(self.images) < 2:
@@ -141,7 +195,12 @@ class MainWindow(QMainWindow):
             result = stitch_sequence(self.images)
             self.mosaic = result.pixels
             self.stitch_result = result
-            self.image_view.show_array(result.pixels)
+            self.current_view_id = "mosaic"
+            self.current_view_source = None
+            self.current_view_pixels = result.pixels
+            self.current_rois = None
+            self.ai_suggestions = []
+            self._show_current_view()
             self._log(f"Stitch accepted={result.accepted}; source_count={len(self.images)}; diagnostics={result.diagnostics}")
             for transform in result.transforms:
                 self._log(f"{transform.source_id}: {transform.method}; matrix={transform.matrix_source_to_mosaic}")
@@ -189,7 +248,11 @@ class MainWindow(QMainWindow):
             )
             rois, suggestions = self.etro_pipeline.suggest(self.images[0])
             self.ai_suggestions = suggestions
-            self.image_view.show_array(self.images[0].pixels, landmarks=suggestions, rois=rois)
+            self.current_view_id = self.images[0].source_id
+            self.current_view_source = self.images[0]
+            self.current_view_pixels = self.images[0].pixels
+            self.current_rois = rois
+            self._show_current_view()
             self._log(f"ETRO research inference complete: {len(suggestions)} suggestions. No points were approved.")
             self._log(f"Model metadata: {self.etro_pipeline.describe()}")
             if not suggestions:
@@ -197,6 +260,82 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             QMessageBox.critical(self, "ETRO research inference failed", str(exc))
             self._log(f"ETRO RESEARCH FAILED: {exc}")
+
+    def _show_current_view(self):
+        if self.current_view_pixels is None:
+            return
+        manual = list(self.manual_landmarks.get(self.current_view_id or "", {}).values())
+        self.image_view.show_array(
+            self.current_view_pixels,
+            landmarks=manual + self.ai_suggestions,
+            rois=self.current_rois,
+        )
+
+    def _on_canvas_click(self, x: float, y: float):
+        if not self.annotation_mode.isChecked() or self.current_view_pixels is None:
+            return
+        height, width = self.current_view_pixels.shape
+        if not (0 <= x < width and 0 <= y < height):
+            return
+        side = self.side_selector.currentData()
+        landmark_name = self.landmark_selector.currentText()
+        key = f"{side}.{landmark_name}"
+        frame = CoordinateFrame.MOSAIC if self.current_view_source is None else CoordinateFrame.PIXEL
+        value_x, value_y = float(x), float(y)
+        notes = "Manually placed by user; image laterality must be verified."
+        if self.current_view_source is not None:
+            calibration = self.current_view_source.geometry.calibration
+            if calibration.status.value in {"verified_dicom_calibration", "manual_fiducial_calibration"}:
+                try:
+                    calibrated = pixel_to_calibrated_mm(y, x, self.current_view_source.geometry)
+                    value_x, value_y = float(calibrated[0]), float(calibrated[1])
+                    frame = CoordinateFrame.CALIBRATED
+                    notes += " Coordinates stored in calibrated local image-plane millimetres."
+                except ValueError as exc:
+                    notes += f" Calibration conversion blocked: {exc}"
+        point = Landmark(
+            key, value_x, value_y, frame, ReviewStatus.ACCEPTED,
+            source="manual", notes=notes, pixel_coordinates=(float(x), float(y)),
+        )
+        self.manual_landmarks.setdefault(self.current_view_id or "", {})[key] = point
+        self._show_current_view()
+        self._log(f"Placed {key} at pixel ({x:.1f}, {y:.1f}); coordinate frame={frame.value}.")
+
+    def export_annotations(self):
+        if not self.manual_landmarks and not self.ai_suggestions:
+            QMessageBox.information(self, "Export annotations", "There are no annotations to export.")
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export annotations", "llaa_annotations.json", "JSON (*.json)"
+        )
+        if not path:
+            return
+        def serialize(point: Landmark):
+            return {
+                "key": point.key, "x": point.x, "y": point.y,
+                "frame": point.frame.value, "status": point.status.value,
+                "confidence": point.confidence, "source": point.source,
+                "model_id": point.model_id, "notes": point.notes,
+                "pixel_coordinates": list(point.pixel_coordinates) if point.pixel_coordinates else None,
+            }
+        payload = {
+            "application": "LLAA 3.0.0a1",
+            "view_sources": {
+                image.source_id: {
+                    "filename": image.path.name,
+                    "calibration_status": image.geometry.calibration.status.value,
+                    "calibration_source": image.geometry.calibration.source,
+                } for image in self.images
+            },
+            "manual_landmarks_by_view": {
+                view_id: [serialize(point) for point in points.values()]
+                for view_id, points in self.manual_landmarks.items()
+            },
+            "ai_suggestions_unapproved": [serialize(point) for point in self.ai_suggestions],
+            "warning": "AI suggestions are unapproved. Mosaic-coordinate annotations are not calibrated physical measurements.",
+        }
+        Path(path).write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        self._log(f"Exported annotation and suggestion provenance to {path}.")
 
     def save_mosaic(self):
         if self.mosaic is None:
