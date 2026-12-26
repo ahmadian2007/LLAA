@@ -12,6 +12,7 @@ Updated: 2026-12-26
 - **Mosaic export provenance:** exports a display TIFF plus a JSON sidecar containing source IDs, calibration states, source-to-mosaic transforms and registration diagnostics.
 - **Measurement primitives:** MAD uses the tibial joint-line midpoint; angle calculations require consistent calibrated coordinates. HKA is currently an unsigned included angle, not a final signed varus/valgus metric.
 - **Manual annotation:** the GUI has image-side and canonical-landmark selectors, click-to-place/update, source pixel-coordinate retention, automatic local-plane mm conversion only when calibration is marked verified, and JSON export of manual points plus unapproved AI suggestions.
+- **Measurement preview:** manually accepted, calibrated points can produce a preliminary MAD and unsigned HKA included-angle preview. The UI blocks measurements on mosaics and unverified calibration; MAD laterality/sign and final clinical metric definitions are explicitly unresolved.
 - **ETRO-MIT Lnd-Sgm research adapter:** optional offline ROI detector + VGG16-U-Net segmentation pipeline; SHA-256 verification; safe `weights_only=True` loading; no ImageNet downloads; 512×512 ROI preprocessing; model-specific output landmarks remain unapproved suggestions. GUI entry requires explicit research-only acknowledgement.
 - **Third-party notices:** ETRO source code Apache-2.0 and Ternaus decoder-block MIT notices are included. Research weights are not bundled.
 - **CI:** Windows and Ubuntu, Python 3.14, install and unit-test workflow.
