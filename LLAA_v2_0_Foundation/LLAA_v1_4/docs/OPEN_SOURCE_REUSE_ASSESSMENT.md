@@ -54,6 +54,7 @@ Therefore SGR can propose a subset of LLAA landmarks, but cannot currently popul
 
 - The repository's Python source is Apache License 2.0. If source is copied or modified, retain required copyright/license notices and document modifications.
 - The model card identifies the published `.pth` weights as **CC BY-NC-SA 4.0**. This is non-commercial and share-alike; it is not an appropriate default asset for a potentially commercial or distributable clinical application.
+- Although the model card and download script describe pretrained weights, the publicly inspected Hugging Face repository file listing did not expose the referenced `.pth` files in its visible tree. Confirm that the artifacts are actually downloadable, complete, and checksum-verifiable before planning an evaluation.
 - The model card explicitly says the weights are for research only and must not be used for diagnostic or medical decision-making. It also says the models have not been clinically validated.
 - The weights are hosted separately on Hugging Face. A source-code license does not change the separate model-weight license.
 
@@ -141,7 +142,7 @@ Each suggestion must carry:
 
 ## References
 
-1. Sanchez SA, Van Overschelde P, Vandemeulebroucke J. *Segmentation-guided coordinate regression for robust landmark detection on X-rays: application to automated assessment of lower limb alignment.* IEEE Access. 2024;12:61484–61497. https://doi.org/10.1109/ACCESS.2024.3391234 (verify DOI against the publisher record before publication). Source: https://github.com/ETRO-MIT/LowerLimbMalalignment-SGR
+1. Sanchez SA, Van Overschelde P, Vandemeulebroucke J. *Segmentation-guided coordinate regression for robust landmark detection on X-rays: application to automated assessment of lower limb alignment.* IEEE Access. 2024;12:61484–61497. https://doi.org/10.1109/ACCESS.2024.3394895. Source: https://github.com/ETRO-MIT/LowerLimbMalalignment-SGR
 2. Wilhelm NJ et al. *Multicentric development and validation of a multi-scale and multi-task deep learning model for comprehensive lower extremity alignment analysis.* Artificial Intelligence in Medicine. 2024;150:102843. https://doi.org/10.1016/j.artmed.2024.102843. Source: https://github.com/NikonPic/AlignmentNet
 3. SGR model card and weight license: https://huggingface.co/samador7/sgr-lnd-det-v1
 4. Detectron2 installation guidance: https://github.com/facebookresearch/detectron2/blob/main/INSTALL.md
