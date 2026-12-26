@@ -8,7 +8,6 @@ version = "3.0.0a1"
 description = "Offline-first lower-limb alignment analysis"
 readme = "README.md"
 requires-python = ">=3.14"
-license = { text = "Proprietary project code; third-party dependencies retain their own licenses" }
 dependencies = [
   "numpy>=2.2",
   "pydicom>=3.0",
