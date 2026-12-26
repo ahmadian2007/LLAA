@@ -1130,6 +1130,8 @@ class MainWindow(QMainWindow):
             if item.data(0) == key:
                 item.setPos(float(x), float(y))
                 break
+        # Keep the measurement tables synchronized with the moving endpoint.
+        self._refresh_live_measurements()
 
     def _on_handle_drag_finished(self, key: str):
         if self._drag_original is not None:
