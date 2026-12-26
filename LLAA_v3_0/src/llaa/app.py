@@ -523,36 +523,40 @@ class MainWindow(QMainWindow):
         self.side_selector.addItem("Image-right", "image_right")
         controls.addWidget(self.side_selector)
         layout.addLayout(controls)
-        layout.addWidget(QLabel("Select landmark to place"))
+        layout.addWidget(QLabel("Select point or anatomical line to place"))
         self.landmark_selector = QListWidget()
-        self.landmark_selector.addItems([
-            "hip", "femoral_knee", "tibial_knee", "ankle",
-            "femur_shaft_prox", "femur_shaft_dist",
-            "tibia_shaft_prox", "tibia_shaft_dist",
-            "df_med", "df_lat", "tp_med", "tp_lat",
-            "dt_med", "dt_lat", "talar_dome_center",
-        ])
+        self.annotation_items = [
+            ("point", "hip", "Femoral head centre"),
+            ("point", "femoral_knee", "Femoral knee centre"),
+            ("point", "tibial_knee", "Tibial knee centre"),
+            ("point", "ankle", "Ankle / talar centre"),
+            ("point", "talar_dome_center", "Talar dome centre"),
+            ("pair", ("femur_shaft_prox", "femur_shaft_dist"),
+             "Femoral shaft axis (proximal to distal)"),
+            ("pair", ("tibia_shaft_prox", "tibia_shaft_dist"),
+             "Tibial shaft axis (proximal to distal)"),
+            ("pair", ("df_med", "df_lat"),
+             "Distal femoral joint line (medial to lateral)"),
+            ("pair", ("tp_med", "tp_lat"),
+             "Proximal tibial joint line (medial to lateral)"),
+            ("pair", ("dt_med", "dt_lat"),
+             "Distal tibial plafond line (medial to lateral)"),
+        ]
+        for kind, value, label in self.annotation_items:
+            item = QListWidgetItem(label)
+            item.setData(Qt.ItemDataRole.UserRole, (kind, value))
+            self.landmark_selector.addItem(item)
         self.landmark_selector.setCurrentRow(0)
-        self.landmark_selector.setMinimumHeight(150)
-        self.landmark_selector.setMaximumHeight(210)
-        self.landmark_selector.setToolTip("Choose the landmark that the next image click will place.")
+        self.landmark_selector.setMinimumHeight(190)
+        self.landmark_selector.setMaximumHeight(270)
+        self.landmark_selector.setToolTip(
+            "Select a point and click once, or select an anatomical line and drag "
+            "from the first endpoint named in parentheses to the second."
+        )
+        self.landmark_selector.currentItemChanged.connect(
+            self._on_annotation_selection_changed
+        )
         layout.addWidget(self.landmark_selector)
-        layout.addWidget(QLabel("Paired structures — click and drag"))
-        self.pair_selector = QComboBox()
-        self.pair_definitions = {
-            "Femoral shaft axis — proximal to distal": ("femur_shaft_prox", "femur_shaft_dist"),
-            "Tibial shaft axis — proximal to distal": ("tibia_shaft_prox", "tibia_shaft_dist"),
-            "Distal femoral joint line — medial to lateral": ("df_med", "df_lat"),
-            "Proximal tibial joint line — medial to lateral": ("tp_med", "tp_lat"),
-            "Distal tibial plafond — medial to lateral": ("dt_med", "dt_lat"),
-        }
-        for label, pair in self.pair_definitions.items():
-            self.pair_selector.addItem(label, pair)
-        self.pair_mode = QCheckBox("Draw selected pair with one drag")
-        self.pair_mode.setToolTip("Drag from the first named endpoint to the second. Both landmarks are created together and remain independently draggable.")
-        self.pair_mode.toggled.connect(self._set_pair_placement_mode)
-        layout.addWidget(self.pair_selector)
-        layout.addWidget(self.pair_mode)
         self.dependency_hint = QLabel(
             "Suggested order: femoral head centre → femoral/tibial knee centres → "
             "shaft axes → joint-line pairs → ankle/talar references. The hip circle follows the hip centre."
@@ -936,11 +940,12 @@ class MainWindow(QMainWindow):
         self._refresh_live_measurements()
         self._log(f"Adjusted annotation handle {key}.")
 
-    def _set_pair_placement_mode(self, enabled: bool):
-        self.image_view.pair_placement_enabled = bool(enabled)
-        self.landmark_selector.setEnabled(not enabled)
-        self.pair_selector.setEnabled(enabled)
-        self._log("Paired drag placement enabled." if enabled else "Single-landmark click placement enabled.")
+    def _on_annotation_selection_changed(self, current, previous=None):
+        selection = current.data(Qt.ItemDataRole.UserRole) if current is not None else None
+        is_pair = bool(selection and selection[0] == "pair")
+        # Paired drawing is activated only when a line item is explicitly
+        # selected; point items retain the safe single-click placement mode.
+        self.image_view.pair_placement_enabled = is_pair
 
     def _place_landmark_at(self, side: str, landmark_name: str, x: float, y: float):
         if self.current_view_pixels is None or self.current_view_id is None:
@@ -978,11 +983,13 @@ class MainWindow(QMainWindow):
         if self.current_view_id in self.locked_views:
             self._log("Annotations are locked. Select Edit annotations first.")
             return
-        pair = self.pair_selector.currentData()
-        if not pair:
+        selected = self.landmark_selector.currentItem()
+        selection = selected.data(Qt.ItemDataRole.UserRole) if selected is not None else None
+        if not selection or selection[0] != "pair":
+            self._log("Select an anatomical line from the annotation list before dragging.")
             return
+        first, second = selection[1]
         side = self.side_selector.currentData()
-        first, second = pair
         h, w = self.current_view_pixels.shape
         if not (0 <= x1 < w and 0 <= y1 < h and 0 <= x2 < w and 0 <= y2 < h):
             self._log("Both pair endpoints must be inside the radiograph.")
@@ -1004,10 +1011,14 @@ class MainWindow(QMainWindow):
             self._log("Annotations are locked. Select Edit annotations first.")
             return
         selected = self.landmark_selector.currentItem()
-        if selected is None:
-            self._log("Select a landmark before clicking the image.")
+        selection = selected.data(Qt.ItemDataRole.UserRole) if selected is not None else None
+        if not selection:
+            self._log("Select a point or anatomical line before annotating.")
             return
-        self._place_landmark_at(self.side_selector.currentData(), selected.text(), x, y)
+        if selection[0] != "point":
+            self._log("This is a paired anatomical line. Click and drag from the first endpoint to the second.")
+            return
+        self._place_landmark_at(self.side_selector.currentData(), selection[1], x, y)
         self._show_current_view()
         self._refresh_live_measurements()
     def _refresh_live_measurements(self):
