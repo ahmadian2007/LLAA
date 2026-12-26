@@ -87,6 +87,14 @@ def _lateral_joint_angle(axis_proximal_ray, joint_medial_to_lateral, side):
         return None
     return (side_factor * signed) % 360.0
 
+def _medial_joint_angle(axis_distal_ray, joint_lateral_to_medial, side):
+    """Medial angle between a distal-directed tibial axis and joint line."""
+    side_factor = -1.0 if str(side).lower() == "right" else 1.0
+    signed = _signed_vector_angle(axis_distal_ray, joint_lateral_to_medial)
+    if signed is None:
+        return None
+    return (side_factor * signed) % 360.0
+
 
 def _angle_between_lines(points, a, b, c, d):
     va = _line_vector(points, a, b)
@@ -170,20 +178,21 @@ def calculate_side(p, scale=None, side="Right"):
     df_vec = _line_vector(physical, *df_line)
     tp_vec = _line_vector(physical, *tp_line)
     fem_mech_prox = (physical["hip"] - physical["femoral_knee"]) if fem_mech else None
-    tib_mech_prox = (physical["tibial_knee"] - physical["ankle"]) if tib_mech else None
+    tib_mech_dist = (physical["ankle"] - physical["tibial_knee"]) if tib_mech else None
     fem_anat_prox = (physical["femur_shaft_prox"] - physical["femur_shaft_dist"]
                      if all(k in physical for k in femur_axis) else None)
-    tib_anat_prox = (physical["tibia_shaft_prox"] - physical["tibia_shaft_dist"]
+    tib_anat_dist = (physical["tibia_shaft_dist"] - physical["tibia_shaft_prox"]
                      if all(k in physical for k in tibia_axis) else None)
 
     out["mLDFA_deg"] = (_lateral_joint_angle(fem_mech_prox, df_vec, side)
                         if fem_mech_prox is not None and df_vec is not None else None)
-    out["mMPTA_deg"] = (_lateral_joint_angle(tib_mech_prox, tp_vec, side)
-                        if tib_mech_prox is not None and tp_vec is not None else None)
+    tp_medial_ray = _line_vector(physical, "tp_lat", "tp_med")
+    out["mMPTA_deg"] = (_medial_joint_angle(tib_mech_dist, tp_medial_ray, side)
+                        if tib_mech_dist is not None and tp_medial_ray is not None else None)
     out["aLDFA_deg"] = (_lateral_joint_angle(fem_anat_prox, df_vec, side)
                         if fem_anat_prox is not None and df_vec is not None else None)
-    out["aMPTA_deg"] = (_lateral_joint_angle(tib_anat_prox, tp_vec, side)
-                        if tib_anat_prox is not None and tp_vec is not None else None)
+    out["aMPTA_deg"] = (_medial_joint_angle(tib_anat_dist, tp_medial_ray, side)
+                        if tib_anat_dist is not None and tp_medial_ray is not None else None)
 
     # Joint-line convergence is signed by the change in separation from medial
     # to lateral. Positive means the joint lines converge medially.
