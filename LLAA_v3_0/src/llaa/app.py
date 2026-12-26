@@ -550,11 +550,19 @@ class MainWindow(QMainWindow):
         if not self.annotation_history:
             return
         view_id, key, previous = self.annotation_history.pop()
-        current = self.manual_landmarks.setdefault(view_id, {})
-        if previous is None:
-            current.pop(key, None)
+        if key.startswith("__hip_radius__."):
+            side = key.split(".", 1)[1]
+            radius_key = f"{view_id}.{side}"
+            if previous is None:
+                self.hip_radii.pop(radius_key, None)
+            else:
+                self.hip_radii[radius_key] = float(previous)
         else:
-            current[key] = previous
+            current = self.manual_landmarks.setdefault(view_id, {})
+            if previous is None:
+                current.pop(key, None)
+            else:
+                current[key] = previous
         self._show_current_view()
         self._refresh_live_measurements()
         self._log(f"Undo: restored {key}.")
