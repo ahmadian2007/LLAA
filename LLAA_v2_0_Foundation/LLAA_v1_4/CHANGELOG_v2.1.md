@@ -15,6 +15,11 @@ This branch is the v2.1 development line. The v2.0 baseline on `main` is unchang
 - Added bilateral regression tests proving that moving the interspinous-groove landmark does not change MAD, while moving the tibial joint-line center does. Updated the report and export notes to state the reference point.
 - This is a targeted correction, not a blanket adoption of AlignmentNet's calculations. HKA/TFA and JLCA sign conventions vary across published sources; LLAA's current signs remain explicitly labelled (+ varus / − valgus for mechanical deviation; + medial / − lateral for JLCA) pending selection of one documented reporting standard and comparison against reference cases.
 
+## Research-model direction update
+
+- User authorized using research-only pretrained weights in a separated development/evaluation workflow. The 2025 SGR-family Hugging Face release `samador7/sgm-lnd-det-v1` advertises U-Net segmentation, heatmap, coordinate regression, SGR and ROI-detection checkpoints. The 2025 benchmark reported optimized segmentation as the strongest method on its own dataset, so segmentation is now the first candidate to evaluate; SGR remains a comparator rather than an assumed winner.
+- These weights are CC BY-NC-SA 4.0 and explicitly research-only, not for diagnostic or medical-decision use. Radiologist review does not waive those restrictions. The planned integration is an optional local/offline research package only, not a clinical inference path or default dependency. Checkpoint availability, exact revision, file hashes, safe loading and crop-to-original transforms must be verified before importing artifacts.
+
 ## Implemented in this development pass
 
 - Added a visible **Stitch 2–3 exposures** action to the main toolbar.
