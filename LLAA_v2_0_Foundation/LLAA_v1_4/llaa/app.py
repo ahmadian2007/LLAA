@@ -566,7 +566,8 @@ class MainWindow(QMainWindow):
         for i, line in enumerate(rows):
             cv2.putText(footer, line, (12, 27 + i*29), font, 0.58,
                         (25, 25, 25), 1, cv2.LINE_AA)
-        note = ("MAD: + medial / - lateral (mm); HKA deviation: + varus / - valgus; "
+        note = ("MAD: perpendicular offset from hip-to-ankle axis to tibial joint-line center; " 
+                "+ medial / - lateral (mm); HKA deviation: + varus / - valgus; "
                 "JLCA: + medial / - lateral convergence.")
         cv2.putText(footer, note, (12, 86), font, 0.43,
                     (75, 75, 75), 1, cv2.LINE_AA)
