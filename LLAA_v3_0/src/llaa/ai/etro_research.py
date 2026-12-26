@@ -18,6 +18,7 @@ import numpy as np
 import SimpleITK as sitk
 
 from llaa.domain import CoordinateFrame, Landmark, ReviewStatus, SourceImage
+from llaa.ai.base import LandmarkSuggestionProvider
 from llaa.ai.etro_unet import ETROUNet
 
 
@@ -116,7 +117,7 @@ def _largest_component_centroid(probability: np.ndarray) -> tuple[float, float, 
     return cx, cy, confidence
 
 
-class ETROResearchPipeline:
+class ETROResearchPipeline(LandmarkSuggestionProvider):
     """Local ROI detector + U-Net segmentation pipeline; research-only."""
 
     provider_id = "etro-mit-lnd-sgm-segmentation-research"
@@ -148,6 +149,7 @@ class ETROResearchPipeline:
             "knee": Path(knee_weights), "ankle": Path(ankle_weights),
         }
         self.weight_hashes: dict[str, str] = {}
+        self.last_rois = None
 
         roi_state, self.weight_hashes["roi"] = _load_state_dict(
             paths["roi"], ETRO_WEIGHT_SHA256["roi"], self.device
@@ -264,11 +266,16 @@ class ETROResearchPipeline:
             ))
         return suggestions
 
-    def suggest(self, source: SourceImage) -> tuple[dict[str, dict[str, tuple[float, float, float, float]]], list[Landmark]]:
+    def suggest_with_rois(self, source: SourceImage) -> tuple[dict[str, dict[str, tuple[float, float, float, float]]], list[Landmark]]:
         intensity = _rescale_full_image(source)
         rois = self._detect_rois(source, intensity)
         suggestions: list[Landmark] = []
         for side in ("image_left", "image_right"):
             for joint in ("femur", "knee", "ankle"):
                 suggestions.extend(self._predict_roi(source, joint, rois[side][ROI_LABELS[{"femur": 1, "knee": 3, "ankle": 4}[joint]]], side, intensity))
+        self.last_rois = rois
         return rois, suggestions
+
+    def suggest(self, source: SourceImage) -> list[Landmark]:
+        _, suggestions = self.suggest_with_rois(source)
+        return suggestions
