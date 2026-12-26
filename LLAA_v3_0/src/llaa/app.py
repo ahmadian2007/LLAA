@@ -564,7 +564,7 @@ class MainWindow(QMainWindow):
                     lines.append(f"{side_label} {name}: {value:.2f}°" if value is not None else f"{side_label} {name}: —")
                 lines.append(f"{side_label} MAD: {result['MAD_signed']:.2f} {result['MAD_unit']}")
                 for name in ("Femoral_mechanical_length", "Tibial_mechanical_length",
-                             "Femoral_joint_to_joint_length", "Tibial_joint_to_joint_length"):
+                             "Femoral_anatomical_length_projected", "Tibial_anatomical_length_projected"):
                     lines.append(f"{side_label} {name}: {result[name]:.2f} {result['length_unit']}")
                 lines.extend(f"  - {flag}" for flag in result.get("quality_flags", []))
                 if calibration.status.value not in {"verified_dicom_calibration", "manual_fiducial_calibration"}:
