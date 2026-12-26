@@ -443,6 +443,10 @@ class MainWindow(QMainWindow):
         h, w = image.shape[:2]
         font = cv2.FONT_HERSHEY_SIMPLEX
         occupied = []
+        # Reserve both limbs' marker neighborhoods before placing any labels.
+        for limb_points in self.points.values():
+            for x, y in limb_points.values():
+                occupied.append((x-22, y-22, x+22, y+22))
 
         for side, data in self.points.items():
             color = (30, 190, 255) if side == "Right" else (255, 175, 35)
@@ -460,9 +464,6 @@ class MainWindow(QMainWindow):
                     p2 = tuple(int(round(v)) for v in data[second])
                     cv2.line(image, p1, p2, color, 7 if first != "hip" else 5, cv2.LINE_AA)
 
-            # Reserve marker neighborhoods before positioning any text.
-            for x, y in data.values():
-                occupied.append((x-22, y-22, x+22, y+22))
 
             # Draw all markers before labels, then place labels in free nearby space.
             for key, (x, y) in data.items():
