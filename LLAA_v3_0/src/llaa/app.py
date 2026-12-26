@@ -33,6 +33,7 @@ class ImageView(QGraphicsView):
     pointDragged = Signal(str, float, float)
     dragFinished = Signal(str)
     pairDrawn = Signal(float, float, float, float)
+    hipCircleDrawn = Signal(float, float, float)
 
     def __init__(self):
         super().__init__()
@@ -51,6 +52,9 @@ class ImageView(QGraphicsView):
         self._pair_start = None
         self._pair_dragging = False
         self._pair_preview = None
+        self.hip_circle_placement_enabled = False
+        self._hip_circle_start = None
+        self._hip_circle_preview = None
 
     def _zoom(self, factor: float):
         current = abs(self.transform().m11())
@@ -95,6 +99,19 @@ class ImageView(QGraphicsView):
                 self._drag_key = key
                 event.accept()
                 return
+            if self.hip_circle_placement_enabled:
+                self._hip_circle_start = self.mapToScene(position)
+                self._hip_circle_preview = QGraphicsEllipseItem(
+                    self._hip_circle_start.x(), self._hip_circle_start.y(), 0, 0
+                )
+                preview_pen = QPen(Qt.GlobalColor.green, 3, Qt.PenStyle.DashLine)
+                preview_pen.setCosmetic(True)
+                self._hip_circle_preview.setPen(preview_pen)
+                self._hip_circle_preview.setBrush(QBrush(Qt.BrushStyle.NoBrush))
+                self._hip_circle_preview.setZValue(200)
+                self.scene.addItem(self._hip_circle_preview)
+                event.accept()
+                return
             if self.pair_placement_enabled:
                 self._pair_start = self.mapToScene(position)
                 self._pair_dragging = True
@@ -129,6 +146,18 @@ class ImageView(QGraphicsView):
             self._pan_last_position = position
             event.accept()
             return
+        if self._hip_circle_start is not None:
+            point = self.mapToScene(position)
+            radius = math.hypot(point.x() - self._hip_circle_start.x(),
+                                point.y() - self._hip_circle_start.y())
+            if self._hip_circle_preview is not None:
+                self._hip_circle_preview.setRect(
+                    self._hip_circle_start.x() - radius,
+                    self._hip_circle_start.y() - radius,
+                    2 * radius, 2 * radius,
+                )
+            event.accept()
+            return
         if self._pair_dragging:
             point = self.mapToScene(position)
             if self._pair_preview is not None and self._pair_start is not None:
@@ -149,6 +178,20 @@ class ImageView(QGraphicsView):
             self._pan_last_position = None
             self.setCursor(Qt.CursorShape.ArrowCursor)
             self.viewport().setCursor(Qt.CursorShape.ArrowCursor)
+            event.accept()
+            return
+        if event.button() == Qt.MouseButton.LeftButton and self._hip_circle_start is not None:
+            end = self.mapToScene(event.position().toPoint())
+            start = self._hip_circle_start
+            radius = math.hypot(end.x() - start.x(), end.y() - start.y())
+            self._hip_circle_start = None
+            if self._hip_circle_preview is not None:
+                self.scene.removeItem(self._hip_circle_preview)
+                self._hip_circle_preview = None
+            if radius >= 5:
+                self.hipCircleDrawn.emit(float(start.x()), float(start.y()), float(radius))
+            else:
+                self.pointClicked.emit(float(start.x()), float(start.y()))
             event.accept()
             return
         if event.button() == Qt.MouseButton.LeftButton and self._pair_dragging:
@@ -501,7 +544,7 @@ class ImageView(QGraphicsView):
                     hx, hy = xy("hip")
                     radius = float(hip_radii.get(side, 30.0))
                     circle = QGraphicsEllipseItem(hx - radius, hy - radius, 2 * radius, 2 * radius)
-                    circle_pen = QPen(Qt.GlobalColor.yellow, 3)
+                    circle_pen = QPen(Qt.GlobalColor.green, 3, Qt.PenStyle.DashLine)
                     circle_pen.setCosmetic(True)
                     circle.setPen(circle_pen)
                     circle.setBrush(QBrush(Qt.BrushStyle.NoBrush))
@@ -512,7 +555,7 @@ class ImageView(QGraphicsView):
                     radius_handle = QGraphicsEllipseItem(-9, -9, 18, 18)
                     radius_handle.setPos(hx + radius, hy)
                     radius_handle.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
-                    radius_pen = QPen(Qt.GlobalColor.yellow, 2)
+                    radius_pen = QPen(Qt.GlobalColor.green, 2)
                     radius_pen.setCosmetic(True)
                     radius_handle.setPen(radius_pen)
                     radius_handle.setBrush(QBrush(Qt.GlobalColor.darkYellow))
@@ -585,6 +628,7 @@ class MainWindow(QMainWindow):
         self.image_view.pointDragged.connect(self._on_handle_dragged)
         self.image_view.dragFinished.connect(self._on_handle_drag_finished)
         self.image_view.pairDrawn.connect(self._on_pair_drawn)
+        self.image_view.hipCircleDrawn.connect(self._on_hip_circle_drawn)
         self.hip_radii: dict[str, float] = {}
         self.locked_views: set[str] = set()
         self.annotation_history = []
@@ -1046,6 +1090,8 @@ class MainWindow(QMainWindow):
     def _on_annotation_selection_changed(self, current, previous=None):
         selection = current.data(Qt.ItemDataRole.UserRole) if current is not None else None
         is_pair = bool(selection and selection[0] == "pair")
+        is_hip = bool(selection and selection[0] == "point" and selection[1] == "hip")
+        self.image_view.hip_circle_placement_enabled = is_hip
         # Paired drawing is activated only when a line item is explicitly
         # selected; point items retain the safe single-click placement mode.
         self.image_view.pair_placement_enabled = is_pair
@@ -1079,6 +1125,19 @@ class MainWindow(QMainWindow):
         if landmark_name == "hip":
             self.hip_radii.setdefault(f"{self.current_view_id}.{side}", 30.0)
         self._log(f"Placed {key} at pixel ({x:.1f}, {y:.1f}).")
+
+    def _on_hip_circle_drawn(self, x: float, y: float, radius: float):
+        if not self.annotation_mode.isChecked() or self.current_view_pixels is None:
+            return
+        if self.current_view_id in self.locked_views:
+            self._log("Annotations are locked. Select Edit annotations first.")
+            return
+        side = self.side_selector.currentData()
+        self._place_landmark_at(side, "hip", x, y)
+        self.hip_radii[f"{self.current_view_id}.{side}"] = max(5.0, min(300.0, radius))
+        self._show_current_view()
+        self._refresh_live_measurements()
+        self._log(f"Placed femoral-head centre and fitted circle (radius {radius:.1f} px). Drag outward from the estimated centre; refine with the green radius handle.")
 
     def _on_pair_drawn(self, x1: float, y1: float, x2: float, y2: float):
         if not self.annotation_mode.isChecked() or self.current_view_pixels is None:
