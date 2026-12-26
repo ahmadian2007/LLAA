@@ -436,9 +436,14 @@ class MainWindow(QMainWindow):
         self.status.setText("Review all landmarks, laterality, calibration and measurements.")
 
     def annotated(self, include_measurements=True):
-        """Render overlays without opaque label plates; append a separate results footer."""
+        """Render collision-aware, anatomically anchored overlays and a separate results footer."""
+        from .annotation_geometry import angle_annotation_specs, place_label
         image = self.rgb.copy()
         self.results = calculate_all(self.points, self.scale)
+        h, w = image.shape[:2]
+        font = cv2.FONT_HERSHEY_SIMPLEX
+        occupied = []
+
         for side, data in self.points.items():
             color = (30, 190, 255) if side == "Right" else (255, 175, 35)
             hip_key = f"{side}.hip"
@@ -454,86 +459,113 @@ class MainWindow(QMainWindow):
                     p1 = tuple(int(round(v)) for v in data[first])
                     p2 = tuple(int(round(v)) for v in data[second])
                     cv2.line(image, p1, p2, color, 7 if first != "hip" else 5, cv2.LINE_AA)
-            # Export the same clinically relevant angle callouts shown on the canvas.
-            vals = self.results.get(side, {})
-            def intersection(a, b, c, d):
-                x1,y1=a; x2,y2=b; x3,y3=c; x4,y4=d
-                den=(x1-x2)*(y3-y4)-(y1-y2)*(x3-x4)
-                if abs(den) < 1e-8: return None
-                det1=x1*y2-y1*x2; det2=x3*y4-y3*x4
-                return ((det1*(x3-x4)-(x1-x2)*det2)/den,
-                        (det1*(y3-y4)-(y1-y2)*det2)/den)
-            angle_defs = (
-                ("df_med","df_lat","tp_med","tp_lat","JLCA_unsigned_deg","df_med","tp_med"),
-                ("femur_shaft_prox","femur_shaft_dist","df_med","df_lat","aLDFA_deg","femur_shaft_prox","df_med"),
-                ("tibia_shaft_prox","tibia_shaft_dist","tp_med","tp_lat","aMPTA_deg","tibia_shaft_prox","tp_med"),
-                ("hip","femoral_knee","df_med","df_lat","mLDFA_deg","hip","df_med"),
-                ("tibial_knee","ankle","tp_med","tp_lat","mMPTA_deg","ankle","tp_med"),
-                ("femur_shaft_prox","femur_shaft_dist","tibia_shaft_prox","tibia_shaft_dist","aTFA_lateral_deg","femur_shaft_prox","tibia_shaft_prox"),
-                ("femur_shaft_prox","femur_shaft_dist","hip","femoral_knee","aMFA_deg","femur_shaft_prox","hip"),
-                ("hip","femoral_knee","tibial_knee","ankle","Mechanical_TFA_deviation_deg","hip","ankle"),
-            )
-            for lk1,lk2,lk3,lk4,result_key,ra,rb in angle_defs:
-                required=(lk1,lk2,lk3,lk4,ra,rb)
-                if not all(k in data for k in required) or vals.get(result_key) is None:
-                    continue
-                vertex=intersection(data[lk1],data[lk2],data[lk3],data[lk4])
-                if vertex is None: continue
-                a0=math.atan2(data[ra][1]-vertex[1],data[ra][0]-vertex[0])
-                b0=math.atan2(data[rb][1]-vertex[1],data[rb][0]-vertex[0])
-                delta=(b0-a0+math.pi)%(2*math.pi)-math.pi
-                mid=a0+delta/2
-                radius=72 if result_key == 'JLCA_unsigned_deg' else 64
-                arc_pts=[]
-                for t in np.linspace(a0,a0+delta,32):
-                    arc_pts.append([int(round(vertex[0]+radius*math.cos(t))),
-                                    int(round(vertex[1]+radius*math.sin(t)))])
-                cv2.polylines(image,[np.asarray(arc_pts,np.int32)],False,(255,255,255),8,cv2.LINE_AA)
-                label=f"{result_key.replace('_deg','')}: {vals[result_key]:.1f} deg"
-                lx=int(round(vertex[0]+(radius+52)*math.cos(mid)))
-                ly=int(round(vertex[1]+(radius+52)*math.sin(mid)))
-                cv2.putText(image,label,(lx,ly),cv2.FONT_HERSHEY_SIMPLEX,1.05,(0,0,0),8,cv2.LINE_AA)
-                cv2.putText(image,label,(lx,ly),cv2.FONT_HERSHEY_SIMPLEX,1.05,(255,255,255),3,cv2.LINE_AA)
+
+            # Reserve marker neighborhoods before positioning any text.
+            for x, y in data.values():
+                occupied.append((x-22, y-22, x+22, y+22))
+
+            # Draw all markers before labels, then place labels in free nearby space.
             for key, (x, y) in data.items():
-                x, y = int(round(x)), int(round(y))
-                cv2.circle(image, (x, y), 15, (0, 0, 0), 5, cv2.LINE_AA)
-                cv2.circle(image, (x, y), 9, color, -1, cv2.LINE_AA)
+                xi, yi = int(round(x)), int(round(y))
+                cv2.circle(image, (xi, yi), 15, (0, 0, 0), 5, cv2.LINE_AA)
+                cv2.circle(image, (xi, yi), 9, color, -1, cv2.LINE_AA)
+
+            for key, (x, y) in data.items():
                 label = f"{side[0]}: {key}"
-                pos = (x + 18, y - 14)
-                cv2.putText(image, label, pos, cv2.FONT_HERSHEY_SIMPLEX, 0.72,
+                (tw, th), baseline = cv2.getTextSize(label, font, 0.62, 2)
+                rect = place_label((x, y), tw + 8, th + baseline + 8,
+                                   occupied, bounds=(0, 0, w, h),
+                                   preferred_angle=-math.pi/4)
+                lx, ly = int(round(rect[0] + 4)), int(round(rect[1] + th + 2))
+                cv2.putText(image, label, (lx, ly), font, 0.62,
                             (0, 0, 0), 4, cv2.LINE_AA)
-                cv2.putText(image, label, pos, cv2.FONT_HERSHEY_SIMPLEX, 0.72,
+                cv2.putText(image, label, (lx, ly), font, 0.62,
                             color, 2, cv2.LINE_AA)
+                occupied.append((rect[0], rect[1], rect[2], rect[3]))
+
+            # Use the same angle definitions, vertices and rays as the editable canvas.
+            vals = self.results.get(side, {})
+            for spec in angle_annotation_specs(data, vals, side):
+                vertex = spec["vertex"]
+                ray1, ray2 = spec["ray1"], spec["ray2"]
+                a0 = math.atan2(ray1[1]-vertex[1], ray1[0]-vertex[0])
+                b0 = math.atan2(ray2[1]-vertex[1], ray2[0]-vertex[0])
+                delta = (b0-a0+math.pi) % (2*math.pi)-math.pi
+                mid = a0 + delta/2.0
+                radius = float(spec["radius"])
+                arc_pts = [
+                    [int(round(vertex[0] + radius*math.cos(t))),
+                     int(round(vertex[1] + radius*math.sin(t)))]
+                    for t in np.linspace(a0, a0+delta, max(20, int(abs(delta)*24)))
+                ]
+                if len(arc_pts) >= 2:
+                    cv2.polylines(image, [np.asarray(arc_pts, np.int32)], False,
+                                  (255, 255, 255), 8, cv2.LINE_AA)
+                    cv2.polylines(image, [np.asarray(arc_pts, np.int32)], False,
+                                  color, 4, cv2.LINE_AA)
+
+                label = spec["label"]
+                (tw, th), baseline = cv2.getTextSize(label, font, 0.78, 2)
+                rect = place_label(vertex, tw + 12, th + baseline + 10,
+                                   occupied, bounds=(0, 0, w, h),
+                                   preferred_angle=mid)
+                lx, ly = int(round(rect[0] + 6)), int(round(rect[1] + th + 2))
+                cv2.putText(image, label, (lx, ly), font, 0.78,
+                            (0, 0, 0), 6, cv2.LINE_AA)
+                cv2.putText(image, label, (lx, ly), font, 0.78,
+                            (255, 255, 255), 2, cv2.LINE_AA)
+                occupied.append((rect[0], rect[1], rect[2], rect[3]))
+
+                # A fine leader links the non-overlapping label to its actual arc.
+                target = (int(round(vertex[0] + (radius-3)*math.cos(mid))),
+                          int(round(vertex[1] + (radius-3)*math.sin(mid))))
+                center = (int(round((rect[0]+rect[2])/2)),
+                          int(round((rect[1]+rect[3])/2)))
+                cv2.line(image, center, target, color, 2, cv2.LINE_AA)
+
         if not include_measurements:
             return cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
-        # Measurements occupy a dedicated footer, never an opaque box over anatomy.
+
+        # Measurements occupy a dedicated footer and never cover radiographic anatomy.
         rows = []
-        abbreviations = ("HKA_included_angle_deg", "MAD_signed_mm", "mLDFA_deg",
-                         "mMPTA_deg", "aLDFA_deg", "aMPTA_deg",
-                         "JLCA_unsigned_deg", "aTFA_lateral_deg", "aMFA_deg")
-        labels = {"HKA_included_angle_deg":"HKA", "MAD_signed_mm":"MAD (mm)",
-                  "mLDFA_deg":"mLDFA", "mMPTA_deg":"mMPTA", "aLDFA_deg":"aLDFA",
-                  "aMPTA_deg":"aMPTA", "JLCA_unsigned_deg":"JLCA",
-                  "aTFA_lateral_deg":"aTFA", "aMFA_deg":"aMFA"}
+        abbreviations = ("HKA_included_angle_deg", "Mechanical_TFA_deviation_deg",
+                         "MAD_signed_mm", "mLDFA_deg", "mMPTA_deg",
+                         "aLDFA_deg", "aMPTA_deg", "JLCA_signed_deg",
+                         "aTFA_lateral_deg", "aMFA_deg")
+        labels = {"HKA_included_angle_deg": "HKA included",
+                  "Mechanical_TFA_deviation_deg": "HKA deviation",
+                  "MAD_signed_mm": "MAD (mm)", "mLDFA_deg": "mLDFA",
+                  "mMPTA_deg": "mMPTA", "aLDFA_deg": "aLDFA",
+                  "aMPTA_deg": "aMPTA", "JLCA_signed_deg": "JLCA",
+                  "aTFA_lateral_deg": "aTFA", "aMFA_deg": "aMFA"}
         for side in ("Right", "Left"):
             vals = self.results.get(side, {})
             pieces = []
             for key in abbreviations:
                 value = vals.get(key)
                 if value is not None:
-                    unit = " mm" if key == "MAD_signed_mm" else "°"
-                    pieces.append(f"{labels[key]} {value:.1f}{unit}")
-            rows.append(f"{side}: " + (" | ".join(pieces) if pieces else "Measurements unavailable / landmarks incomplete"))
-        footer_h = 78
-        h, w = image.shape[:2]
+                    if key == "MAD_signed_mm":
+                        pieces.append(f"{labels[key]} {value:+.1f}")
+                    elif key == "Mechanical_TFA_deviation_deg":
+                        pieces.append(f"{labels[key]} {value:+.1f}°")
+                    elif key == "JLCA_signed_deg":
+                        pieces.append(f"{labels[key]} {value:+.1f}°")
+                    elif key == "HKA_included_angle_deg":
+                        pieces.append(f"{labels[key]} {value:.1f}°")
+                    else:
+                        pieces.append(f"{labels[key]} {value:.1f}°")
+            rows.append(f"{side}: " + (" | ".join(pieces) if pieces else
+                         "Measurements unavailable / landmarks incomplete"))
+        footer_h = 94
         footer = np.full((footer_h, w, 3), 245, dtype=np.uint8)
         cv2.line(footer, (0, 0), (w, 0), (70, 70, 70), 2)
         for i, line in enumerate(rows):
-            cv2.putText(footer, line, (12, 29 + i*30), cv2.FONT_HERSHEY_SIMPLEX,
-                        0.58, (25, 25, 25), 1, cv2.LINE_AA)
-        note = "Research prototype — verify landmarks, laterality, calibration and measurements before clinical use."
-        cv2.putText(footer, note, (12, 68), cv2.FONT_HERSHEY_SIMPLEX,
-                    0.42, (75, 75, 75), 1, cv2.LINE_AA)
+            cv2.putText(footer, line, (12, 27 + i*29), font, 0.58,
+                        (25, 25, 25), 1, cv2.LINE_AA)
+        note = ("MAD: + medial / - lateral (mm); HKA deviation: + varus / - valgus; "
+                "JLCA: + medial / - lateral convergence.")
+        cv2.putText(footer, note, (12, 86), font, 0.43,
+                    (75, 75, 75), 1, cv2.LINE_AA)
         return cv2.cvtColor(np.vstack([image, footer]), cv2.COLOR_RGB2BGR)
 
     def export_png(self):
