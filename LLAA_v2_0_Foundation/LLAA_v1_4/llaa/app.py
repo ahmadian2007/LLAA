@@ -18,7 +18,7 @@ from .stitching import stitch_exposures, StitchError
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Lower Limb Alignment Analyzer v2.0 — Core + Lower Limb")
+        self.setWindowTitle("Lower Limb Alignment Analyzer v2.1 — Core + Lower Limb")
         self.resize(1600, 1000)
         self.rgb = None
         self.scale = None
@@ -40,6 +40,9 @@ class MainWindow(QMainWindow):
         open_btn = QPushButton("Open radiograph")
         open_btn.clicked.connect(self.open_image)
         bar.addWidget(open_btn)
+        stitch_btn = QPushButton('Stitch 2–3 exposures')
+        stitch_btn.clicked.connect(self.stitch_images)
+        bar.addWidget(stitch_btn)
         for label, callback in (
             ("Zoom +", self.zoom_in),
             ("Zoom −", self.zoom_out),
@@ -256,6 +259,30 @@ class MainWindow(QMainWindow):
             images = [item[0] for item in loaded]
             spacings = [item[1] for item in loaded]
             panorama, meta = stitch_exposures(images, spacings)
+            # Do not expose the proposed panorama until explicit radiologist acceptance.
+            details = []
+            for r in meta.get("pairwise", []):
+                details.append(
+                    "Exposure {}: confidence {:.0%}, inliers {}, rotation {:.2f}°, "
+                    "scale {:.4f}, overlap {:.0%}, translation {}".format(
+                        r["exposure"], r["confidence"], r["inliers"],
+                        r["rotation_deg"], r["scale"], r["overlap_fraction"],
+                        r["translation_px"]
+                    )
+                )
+            warning = meta.get("calibration_warning") or "Input PixelSpacing values agree; independently verify calibration."
+            answer = QMessageBox.question(
+                self, "Review stitched image",
+                "Combined {} exposures.\n\n{}\n\n{}\n\n"
+                "Accept this panorama for landmark analysis? Rejecting discards it. "
+                "Inspect all anatomy and overlap regions.".format(
+                    meta["exposure_count"], "\n".join(details), warning
+                ),
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No
+            )
+            if answer != QMessageBox.Yes:
+                self.status.setText("Stitch rejected. Proposed panorama discarded.")
+                return
             self.rgb = panorama
             self.scale = meta.get("pixel_spacing") if meta.get("pixel_spacing_preserved") else None
             self.points = {"Right": {}, "Left": {}}
@@ -266,19 +293,10 @@ class MainWindow(QMainWindow):
             self._update_mode_controls()
             self.refresh()
             if self.scale is not None:
-                self.scale_label.setText("Consistent DICOM PixelSpacing preserved; verify after stitching.")
+                self.scale_label.setText("Consistent DICOM PixelSpacing: {}; independent verification required.".format(self.scale))
             else:
-                self.scale_label.setText("Stitch calibration not asserted. Set/verify physical scale before reporting MAD.")
-            pair_text = "\n".join(
-                f"Exposure {r['exposure']}: confidence {r['confidence']:.0%}, "
-                f"inliers {r['inliers']}, rotation {r['rotation_deg']:.2f}°, "
-                f"scale {r['scale']:.4f}, overlap {r['overlap_fraction']:.0%}"
-                for r in meta["pairwise"])
-            warning = meta.get("calibration_warning") or "Calibration metadata consistent; independent verification still required."
-            QMessageBox.information(self, "Stitch complete — radiologist review required",
-                f"Combined {meta['exposure_count']} exposures.\n\n{pair_text}\n\n{warning}\n\n"
-                "Inspect the entire anatomy and overlap regions. This research prototype does not certify geometric accuracy.")
-            self.status.setText("Stitch complete. Review geometry and calibration before placing landmarks.")
+                self.scale_label.setText("Stitch calibration not asserted. Verify physical scale before reporting MAD.")
+            self.status.setText("Radiologist accepted stitched image. Verify geometry and calibration before landmark placement.")
         except Exception as exc:
             QMessageBox.warning(self, "Stitching refused", str(exc) +
                 "\nNo stitched image was produced. Check exposure order, overlap and acquisition consistency.")
