@@ -230,7 +230,7 @@ class ImageView(QGraphicsView):
                 marker.setPen(QPen(marker_color, 3))
                 marker.setBrush(QBrush(Qt.BrushStyle.NoBrush))
                 marker.setData(0, landmark.key)
-                marker.setZValue(30)
+                marker.setZValue(50)
                 self.scene.addItem(marker)
                 short_labels = {
                     "femoral_knee": "Fem knee", "tibial_knee": "Tib knee",
@@ -874,6 +874,8 @@ class MainWindow(QMainWindow):
                 view_id: [serialize(point) for point in points.values()]
                 for view_id, points in self.manual_landmarks.items()
             },
+            "hip_circle_radii_pixels_by_view_and_side": dict(self.hip_radii),
+            "annotation_locked_views": sorted(self.locked_views),
             "ai_suggestions_unapproved": [serialize(point) for point in self.ai_suggestions],
             "warning": "AI suggestions are unapproved. Mosaic-coordinate annotations are not calibrated physical measurements.",
         }
