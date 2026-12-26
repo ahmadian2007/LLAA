@@ -1,0 +1,29 @@
+name: LLAA geometry tests
+
+on:
+  push:
+    branches:
+      - v2.1-development
+  pull_request:
+    branches:
+      - v2.1-development
+
+jobs:
+  geometry-tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python 3.14
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - name: Install geometry dependency
+        run: python -m pip install --upgrade pip numpy
+      - name: Run geometry and annotation tests
+        working-directory: LLAA_v2_0_Foundation/LLAA_v1_4
+        run: python -m unittest discover -s tests -v
