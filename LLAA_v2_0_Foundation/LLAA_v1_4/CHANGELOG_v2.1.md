@@ -2,6 +2,13 @@
 
 This branch is the v2.1 development line. The v2.0 baseline on `main` is unchanged.
 
+## Open-source reuse assessment
+
+- Evaluated ETRO-MIT/LowerLimbMalalignment-SGR and NikonPic/AlignmentNet against LLAA's offline Windows/Python 3.14 architecture, anatomical landmark schema, calibration requirements, licensing, model availability, and clinical-safety constraints.
+- Recorded the reusable SGR two-stage ROI + region-specific segmentation-guided coordinate-regression architecture, but excluded its research-only CC BY-NC-SA 4.0 pretrained weights from any clinical/distributable LLAA build.
+- Recorded AlignmentNet's multi-scale/multi-task and segmentation-assisted landmark-refinement concepts as references; did not add its legacy Detectron2/Tesseract stack or slope-based angle code to LLAA.
+- Added a staged integration plan and exact upstream revision references in `docs/OPEN_SOURCE_REUSE_ASSESSMENT.md`. No new runtime dependency or upstream source file was copied.
+
 ## Implemented in this development pass
 
 - Added a visible **Stitch 2–3 exposures** action to the main toolbar.
