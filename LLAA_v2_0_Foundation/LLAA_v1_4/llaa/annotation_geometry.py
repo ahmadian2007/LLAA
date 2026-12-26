@@ -68,9 +68,9 @@ def angle_annotation_specs(points, values, side):
     add("aLDFA_deg", ("femur_shaft_prox", "femur_shaft_dist"),
         ("df_med", "df_lat"), "femur_shaft_prox", "df_lat", radius=43)
     add("mMPTA_deg", ("tibial_knee", "ankle"), ("tp_med", "tp_lat"),
-        "tibial_knee", "tp_lat", radius=36)
+        "ankle", "tp_med", radius=36)
     add("aMPTA_deg", ("tibia_shaft_prox", "tibia_shaft_dist"),
-        ("tp_med", "tp_lat"), "tibia_shaft_prox", "tp_lat", radius=43)
+        ("tp_med", "tp_lat"), "tibia_shaft_dist", "tp_med", radius=43)
     # aMFA is displayed close to the distal femur, but the rays are translated
     # from their true origins so their directions exactly match the calculation.
     if all(k in p for k in ("femur_shaft_prox", "femur_shaft_dist",
