@@ -52,3 +52,11 @@ This branch is the v2.1 development line. The v2.0 baseline on `main` is unchang
 5. Verify calibration across image dimensions and DICOM row/column PixelSpacing.
 6. Review exported and interactive annotations at full resolution for overlap with anatomy and confirm the arc sector represents the reported angle.
 7. Perform independent radiologist review and geometric validation before any clinical use.
+
+
+## Additional stitching-resource audit (2026-12-26)
+
+- Reviewed [shivamd2502/Automated-X-ray-Stitching](https://github.com/shivamd2502/Automated-X-ray-Stitching), inspected revision `418a7b153e06219bbccd25cef3fd4ba49062c8db`. Its SIFT/FLANN/Lowe-ratio + RANSAC homography + feather-blending pipeline, stage visualizations, and split/restitch evaluation are useful research references. The repository currently declares no license, so its code/assets are not copied; an LLAA-owned implementation or written permission is required. Projective warping is not accepted as a clinical measurement transform without distortion validation.
+- Reviewed [biomedia-mira/stitching](https://github.com/biomedia-mira/stitching), Apache-2.0. Its physical origin/spacing/orientation model, common-world-grid resampling, overlap masks and provenance concepts are highly relevant. The existing C++/ITK/Boost application is an older 3D multi-station tool, not a drop-in 2D long-leg solution.
+- Updated the integration architecture: DICOM physical-coordinate placement first when metadata are trustworthy; current constrained ORB/partial-affine as a guarded fallback; independent SIFT/FLANN as a research comparator; explicit radiologist review; full source-to-mosaic transform and calibration provenance.
+- No upstream code or pretrained weights from these two stitching repositories have been added to the runtime yet. Implementation must preserve anatomy and physical coordinates; a seamless-looking result is not sufficient.
