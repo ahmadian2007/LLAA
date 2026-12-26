@@ -54,3 +54,22 @@ def test_missing_landmarks_are_reported_not_silently_substituted():
 def test_unknown_pixel_aspect_ratio_is_not_silently_assumed():
     with pytest.raises(ValueError, match="PixelSpacing"):
         calculate_side(neutral_leg())
+
+
+def test_mldta_requires_distal_joint_line_and_talar_dome_reference():
+    points = neutral_leg()
+    result = calculate_side(points, spacing=(1.0, 1.0), side="Right")
+    assert result["mLDTA_deg"] is None
+    assert set(result["mLDTA_missing_landmarks"]) == {"dt_med", "dt_lat", "talar_dome_center"}
+
+
+def test_mldta_uses_distal_plafond_and_talar_dome_landmarks():
+    points = neutral_leg()
+    points.update({
+        "dt_med": (10, 100),
+        "dt_lat": (-10, 100),
+        "talar_dome_center": (0, 100),
+    })
+    result = calculate_side(points, spacing=(1.0, 1.0), side="Right")
+    assert result["mLDTA_deg"] == pytest.approx(90.0)
+    assert result["talar_to_ankle_center_offset"] == pytest.approx(0.0)
