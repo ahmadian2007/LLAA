@@ -205,7 +205,7 @@ class ImageView(QGraphicsView):
         self._press_position = None
         event.accept()
 
-    def show_array(self, pixels: np.ndarray, metadata=None, landmarks=None, rois=None, hip_radii=None, angle_values=None, preserve_view=True):
+    def show_array(self, pixels: np.ndarray, metadata=None, landmarks=None, rois=None, hip_radii=None, angle_values=None, show_annotations=True, preserve_view=True):
         metadata = metadata or {}
         hip_radii = hip_radii or {}
         angle_values = angle_values or {}
@@ -220,14 +220,14 @@ class ImageView(QGraphicsView):
         qimg = QImage(display.data, w, h, w, QImage.Format.Format_Grayscale8).copy()
         self.scene.clear()
         self.scene.addItem(QGraphicsPixmapItem(QPixmap.fromImage(qimg)))
-        if rois:
+        if show_annotations and rois:
             for joints in rois.values():
                 for box in joints.values():
                     x1, y1, x2, y2 = box
                     rect = QGraphicsRectItem(x1, y1, x2 - x1, y2 - y1)
                     rect.setPen(QPen(Qt.GlobalColor.cyan, 2))
                     self.scene.addItem(rect)
-        if landmarks:
+        if show_annotations and landmarks:
             label_rects = []
 
             angle_strokes = []
@@ -703,6 +703,10 @@ class MainWindow(QMainWindow):
         )
         self.dependency_hint.setWordWrap(True)
         layout.addWidget(self.dependency_hint)
+        self.show_annotations_checkbox = QCheckBox("Show annotations on image")
+        self.show_annotations_checkbox.setChecked(True)
+        self.show_annotations_checkbox.toggled.connect(self._show_current_view)
+        layout.addWidget(self.show_annotations_checkbox)
         self.annotation_mode = QCheckBox("Manual landmark placement (click image)")
         layout.addWidget(self.annotation_mode)
         edit_controls = QHBoxLayout()
@@ -944,6 +948,7 @@ class MainWindow(QMainWindow):
             rois=self.current_rois,
             hip_radii={key.split(".", 1)[1]: value for key, value in self.hip_radii.items() if key.startswith((self.current_view_id or "") + ".")},
             angle_values=self._current_angle_values(),
+            show_annotations=self.show_annotations_checkbox.isChecked(),
             preserve_view=preserve_view,
         )
 
