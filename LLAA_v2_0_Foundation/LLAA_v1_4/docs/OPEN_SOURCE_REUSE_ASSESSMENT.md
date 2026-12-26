@@ -149,3 +149,21 @@ Each suggestion must carry:
 4. Detectron2 installation guidance: https://github.com/facebookresearch/detectron2/blob/main/INSTALL.md
 5. PyTorch Windows/Python installation guidance: https://pytorch.org/get-started/locally/
 
+
+
+## 5. Calculation-engine audit — first correction
+
+The 2024 AlignmentNet paper defines MAD as the distance between the Mikulicz (hip-to-ankle mechanical) line and the **center of the tibial joint line**. LLAA previously measured the offset from its separately defined tibial knee/interspinous-groove landmark. These are not interchangeable anatomical reference points. The interspinous groove remains the tibial mechanical-axis landmark; the proximal tibial joint-line midpoint is the MAD reference point.
+
+LLAA's first correction therefore computes signed MAD as the perpendicular distance from the hip-to-ankle line to the midpoint of the medial and lateral proximal tibial joint-line endpoints. Positive remains medial and negative lateral, according to the ordered tibial joint-line endpoints. MAD is withheld unless both tibial joint-line endpoints and valid physical calibration are present. A regression test verifies that moving the interspinous-groove point alone does not alter MAD, while moving the joint-line center does.
+
+This correction is supported by AlignmentNet's published measurement definition and by standard descriptions of mechanical-axis deviation. It does not mean that all AlignmentNet post-processing formulas should be copied. In particular, published sources use differing signed conventions for mechanical tibiofemoral deviation and JLCA. LLAA currently reports mechanical deviation as positive varus / negative valgus and JLCA as positive medial / negative lateral convergence. Those signs must be treated as an explicit LLAA reporting convention, not a universal convention. Before changing them, compare the actual directed rays and arc sectors against a set of independently measured reference radiographs.
+
+Additional calculation items for the next audit:
+- Confirm that the HKA construction uses the intended femoral mechanical-axis endpoint (intercondylar notch) and tibial mechanical-axis endpoint (interspinous groove), while keeping those landmarks distinct.
+- Verify that mLDFA/aLDFA and mMPTA/aMPTA use the correct medial/lateral sectors for both mirrored limbs, including steep and near-vertical joint lines.
+- Add an explicit distal tibial joint line/talar center construction before reporting mLDTA; do not infer an ankle joint line from the current ankle-center point.
+- Validate aTFA and aMFA against the exact landmark placement and angle convention in the chosen clinical reference standard.
+- Preserve image geometry through DICOM orientation and any accepted stitching transform; spacing-only scaling is not a substitute for a complete coordinate-frame contract when the image has been reoriented or stitched.
+- Build a reference-case suite with radiologist-approved landmarks and independently verified angle values. Synthetic tests alone cannot establish clinical correctness.
+
