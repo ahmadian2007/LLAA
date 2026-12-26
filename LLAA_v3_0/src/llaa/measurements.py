@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import numpy as np
 
-from llaa.domain import CalibrationStatus, Landmark, Measurement
+from llaa.domain import CalibrationStatus, CoordinateFrame, Landmark, Measurement
 
 
 CANONICAL_LANDMARKS = (
@@ -37,23 +37,36 @@ def _angle_between(a: np.ndarray, b: np.ndarray) -> float:
     return float(np.degrees(np.arccos(cosine)))
 
 
+def _validate_frames(landmarks: dict[str, Landmark], required: set[str]) -> CoordinateFrame:
+    frames = {landmarks[key].frame for key in required}
+    if len(frames) != 1:
+        raise ValueError("All measurement landmarks must use the same coordinate frame.")
+    return next(iter(frames))
+
+
 def calculate_mad(landmarks: dict[str, Landmark], calibration: CalibrationStatus) -> Measurement:
     required = {"hip", "ankle", "tp_med", "tp_lat"}
     if not required.issubset(landmarks):
         raise ValueError(f"MAD requires {sorted(required)}.")
+    frame = _validate_frames(landmarks, required)
     knee_reference = (_point(landmarks, "tp_med") + _point(landmarks, "tp_lat")) / 2.0
     hip, ankle = _point(landmarks, "hip"), _point(landmarks, "ankle")
     value = _signed_distance_to_line(knee_reference, hip, ankle)
     flags = []
-    if calibration not in {CalibrationStatus.VERIFIED_DICOM, CalibrationStatus.MANUAL_FIDUCIAL}:
-        flags.append("Unverified calibration: value is in coordinate units, not reportable millimetres.")
-    return Measurement("MAD", value, "coordinate_units", "Signed perpendicular distance from tibial joint-line midpoint to hip-ankle mechanical axis; positive sign follows the current LLAA image-coordinate convention.", calibration, False, flags)
+    calibrated = calibration in {CalibrationStatus.VERIFIED_DICOM, CalibrationStatus.MANUAL_FIDUCIAL} and frame == CoordinateFrame.CALIBRATED
+    if not calibrated:
+        flags.append("Coordinate/calibration provenance is insufficient for a millimetre-valued clinical result.")
+    unit = "mm" if calibrated else ("pixels" if frame == CoordinateFrame.PIXEL else "coordinate_units")
+    return Measurement("MAD", value, unit, "Signed perpendicular distance from tibial joint-line midpoint to hip-ankle mechanical axis; laterality-aware medial/lateral sign remains to be clinically validated.", calibration, False, flags)
 
 
 def calculate_hka(landmarks: dict[str, Landmark], calibration: CalibrationStatus) -> Measurement:
     required = {"hip", "femoral_knee", "tibial_knee", "ankle"}
     if not required.issubset(landmarks):
         raise ValueError(f"HKA requires {sorted(required)}.")
+    frame = _validate_frames(landmarks, required)
+    if frame != CoordinateFrame.CALIBRATED:
+        raise ValueError("HKA angle requires calibrated physical coordinates to handle anisotropic pixel spacing safely.")
     hip, fk, tk, ankle = (_point(landmarks, k) for k in ("hip", "femoral_knee", "tibial_knee", "ankle"))
     femur = hip - fk
     tibia = ankle - tk
