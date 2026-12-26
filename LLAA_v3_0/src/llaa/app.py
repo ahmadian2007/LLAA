@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 from PySide6.QtCore import Qt, Signal, QRectF
-from PySide6.QtGui import QAction, QImage, QPixmap, QPen, QBrush, QPainterPath, QPainterPathStroker, QFont, QColor
+from PySide6.QtGui import QAction, QImage, QPixmap, QPen, QBrush, QPainter, QPainterPath, QPainterPathStroker, QFont, QColor
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QGraphicsPixmapItem, QGraphicsScene, QGraphicsItem,
     QGraphicsView, QMainWindow, QMessageBox, QSplitter, QTextEdit, QTableWidget, QTableWidgetItem,
@@ -40,6 +40,11 @@ class ImageView(QGraphicsView):
         super().__init__()
         self.scene = QGraphicsScene(self)
         self.setScene(self.scene)
+        self.setRenderHints(
+            QPainter.RenderHint.Antialiasing
+            | QPainter.RenderHint.TextAntialiasing
+            | QPainter.RenderHint.SmoothPixmapTransform
+        )
         # Left mouse is reserved for landmark placement/editing. Panning is
         # deliberately handled only by the middle mouse button below.
         self.setDragMode(QGraphicsView.DragMode.NoDrag)
@@ -241,14 +246,14 @@ class ImageView(QGraphicsView):
         qimg = QImage(display.data, w, h, w, QImage.Format.Format_Grayscale8).copy()
         self.scene.clear()
         self.scene.addItem(QGraphicsPixmapItem(QPixmap.fromImage(qimg)))
-        if show_annotations and rois:
+        if rois:
             for joints in rois.values():
                 for box in joints.values():
                     x1, y1, x2, y2 = box
                     rect = QGraphicsRectItem(x1, y1, x2 - x1, y2 - y1)
                     rect.setPen(QPen(Qt.GlobalColor.cyan, 2))
                     self.scene.addItem(rect)
-        if show_annotations and landmarks:
+        if landmarks:
             label_rects = []
 
             angle_strokes = []
@@ -324,7 +329,10 @@ class ImageView(QGraphicsView):
                     return None
                 label_rects.append(chosen)
                 text_item.setZValue(80)
-                self.scene.addItem(text_item)
+                # The checkbox controls text labels only. Anatomical lines,
+                # angle arcs, markers and the hip circle remain visible.
+                if show_annotations:
+                    self.scene.addItem(text_item)
                 return chosen
 
             marker_obstacles = []
@@ -553,7 +561,12 @@ class ImageView(QGraphicsView):
                         line = QGraphicsLineItem(p1[0], p1[1], p2[0], p2[1])
                         line_pen = QPen(Qt.GlobalColor.white, 4)
                         line_pen.setCosmetic(True)
+                        line_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                        line_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+                        line_pen.setCosmetic(True)
                         line.setPen(line_pen)
+                        line.setData(0, f"__anatomical_line__.{side_name}.{first}.{second}")
+                        line.setZValue(25)
                         self.scene.addItem(line)
                 if "hip" in side_points:
                     hx, hy = xy("hip")
@@ -561,6 +574,8 @@ class ImageView(QGraphicsView):
                     circle = QGraphicsEllipseItem(hx - radius, hy - radius, 2 * radius, 2 * radius)
                     circle_pen = QPen(Qt.GlobalColor.white, 3, Qt.PenStyle.DashLine)
                     circle_pen.setCosmetic(True)
+                    circle_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                    circle_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
                     circle.setPen(circle_pen)
                     circle.setBrush(QBrush(Qt.BrushStyle.NoBrush))
                     # The outline is visual only: it must not intercept clicks intended
@@ -586,6 +601,8 @@ class ImageView(QGraphicsView):
                 marker_color = Qt.GlobalColor.white
                 marker_pen = QPen(marker_color, 3)
                 marker_pen.setCosmetic(True)
+                marker_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                marker_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
                 marker.setPen(marker_pen)
                 marker.setBrush(QBrush(Qt.BrushStyle.NoBrush))
                 marker.setData(0, landmark.key)
@@ -1129,10 +1146,32 @@ class MainWindow(QMainWindow):
         point.status = ReviewStatus.EDITED
         # Move the existing graphics item in-place during drag. Rebuilding the
         # entire radiograph/annotation scene on every mouse event caused lag.
+        points = self.manual_landmarks.get(self.current_view_id, {})
+        side_name, landmark_name = key.split(".", 1)
         for item in self.image_view.scene.items():
-            if item.data(0) == key:
+            item_key = item.data(0)
+            if item_key == key:
                 item.setPos(float(x), float(y))
-                break
+            elif item_key == f"__hip_circle__.{side_name}" and landmark_name == "hip":
+                radius = float(self.hip_radii.get(f"{self.current_view_id}.{side_name}", 30.0))
+                item.setRect(x - radius, y - radius, 2.0 * radius, 2.0 * radius)
+            elif item_key == f"__hip_radius__.{side_name}" and landmark_name == "hip":
+                radius = float(self.hip_radii.get(f"{self.current_view_id}.{side_name}", 30.0))
+                item.setPos(x + radius, y)
+            elif isinstance(item_key, str) and item_key.startswith("__anatomical_line__."):
+                parts = item_key.split(".")
+                if len(parts) != 4:
+                    continue
+                _, line_side, first, second = parts
+                if line_side != side_name or landmark_name not in (first, second):
+                    continue
+                first_point = points.get(f"{line_side}.{first}")
+                second_point = points.get(f"{line_side}.{second}")
+                if first_point is None or second_point is None:
+                    continue
+                p1 = first_point.pixel_coordinates or (first_point.x, first_point.y)
+                p2 = second_point.pixel_coordinates or (second_point.x, second_point.y)
+                item.setLine(p1[0], p1[1], p2[0], p2[1])
         # Keep the measurement tables synchronized with the moving endpoint.
         self._refresh_live_measurements()
 
