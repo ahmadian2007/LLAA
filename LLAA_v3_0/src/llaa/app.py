@@ -744,7 +744,11 @@ class MainWindow(QMainWindow):
         )
         self.dependency_hint.setWordWrap(True)
         layout.addWidget(self.dependency_hint)
-        self.show_annotations_checkbox = QCheckBox("Show annotations on image")
+        self.show_annotations_checkbox = QCheckBox("Show landmark and angle labels")
+        self.show_annotations_checkbox.setToolTip(
+            "Hide or show text labels only. Anatomical lines, angle arcs, landmark markers, "
+            "and the femoral-head circle remain visible."
+        )
         self.show_annotations_checkbox.setChecked(True)
         self.show_annotations_checkbox.toggled.connect(self._show_current_view)
         layout.addWidget(self.show_annotations_checkbox)
