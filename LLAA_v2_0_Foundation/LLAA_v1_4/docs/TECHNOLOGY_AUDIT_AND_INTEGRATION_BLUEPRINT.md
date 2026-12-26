@@ -180,6 +180,26 @@ Sources:
 - https://github.com/ETRO-MIT/LowerLimbMalalignment-SGR
 - https://huggingface.co/samador7/sgm-lnd-det-v1
 
+
+
+#### ETRO weight-file inventory (verified metadata)
+
+The Hugging Face model card and file pages were inspected on 2026-12-26. The segmentation checkpoint files and ROI detector are present; the following SHA-256 values are published by the Hugging Face Xet file pages. Their upload commit is shown as verified `ae74a76`. Pin these exact files and verify hashes after local download; do not download the full multi-model repository by default.
+
+| Artifact | Size | SHA-256 |
+|---|---:|---|
+| `Weights/Segmentation/Femur/Best_Segmentation_Femur.pth` | 129 MB | `9045440d39877231904500fa49265d3dd723b4cf7e850fbe6cf7587ce0a18173` |
+| `Weights/Segmentation/Knee/Best_Segmentation_Knee.pth` | 129 MB | `84ec3fa4fb88df535deaeaaffc32f86aa63f869a76af306b3fa9bb152ebba4bc` |
+| `Weights/Segmentation/Ankle/Best_Segmentation_Ankle.pth` | 129 MB | `e3f9e7ebef6b2c0512ccd804c9b52673d8af71f17fb8ea483d42908d2b665d46` |
+| `Weights/ROI_Detection/fll_detection_joints.pth` | 166 MB | `ac0e38e6a212f767e2b6b0521d8a689f179481af56c86e1acc1b31fe06a5612e` |
+
+The repository is multi-gigabyte and also contains separate Heatmap, Regression and SGR weights. Only the four files above are the initial segmentation/ROI benchmark subset. All remain CC BY-NC-SA 4.0 research-only artifacts. The hashes establish file identity, not clinical suitability or integrity of the upstream training process.
+
+Model card and file pages:
+- https://huggingface.co/samador7/sgm-lnd-det-v1
+- https://huggingface.co/samador7/sgm-lnd-det-v1/tree/main/Weights/Segmentation
+- https://huggingface.co/samador7/sgm-lnd-det-v1/tree/main/Weights/ROI_Detection
+
 ### 4.5 Pittsburgh CPAK
 
 The MIT-licensed repository has reusable ideas for:
