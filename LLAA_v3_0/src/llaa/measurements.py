@@ -94,6 +94,19 @@ def calculate_side(points, spacing=None, side="Right", pixel_preview=False, cali
                            "lateral convergence" if out["JLCA_signed_deg"]< -0.05 else "parallel / negligible")
     out["aTFA_lateral_deg"]=180.0-_acute_line_angle(fem_anat,tib_anat)
     out["aMFA_deg"]=abs(_signed_angle(fem_anat,fem_mech))
+    distal_required=("dt_med","dt_lat","talar_dome_center")
+    if all(k in p for k in distal_required):
+        distal_axis=p["tibial_knee"]-p["talar_dome_center"]
+        distal_joint_line=p["dt_lat"]-p["dt_med"]
+        out["mLDTA_deg"]=_sector_angle(distal_axis,distal_joint_line,side)
+        out["talar_to_ankle_center_offset"]=_length(p["talar_dome_center"],p["ankle"])
+        if out["talar_to_ankle_center_offset"] > 5.0:
+            out.setdefault("quality_flags",[]).append(
+                "Talar dome centre differs from ankle centre by more than 5 coordinate units; review distal reference."
+            )
+    else:
+        out["mLDTA_deg"]=None
+        out["mLDTA_missing_landmarks"]=[k for k in distal_required if k not in p]
     out["MAD_signed"]=_mad(p,_unit(p["tp_med"]-p["tp_lat"]))
     out["MAD_unit"]="mm" if calibration_verified else ("unverified_spacing_units" if corrected else "pixels")
     df_center=(p["df_med"]+p["df_lat"])/2.0
