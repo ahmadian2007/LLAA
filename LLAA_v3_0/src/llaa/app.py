@@ -101,10 +101,22 @@ class ImageView(QGraphicsView):
                 event.accept()
                 return
             if self.hip_circle_placement_enabled:
-                # v2.1 interaction: mouse-down fixes the centre; drag changes radius.
+                # One click-drag gesture defines both the femoral-head centre
+                # (mouse-down) and circle radius (mouse-up). Do not commit the
+                # landmark until release, so the operation is atomic.
                 self._hip_circle_start = self.mapToScene(position)
-                self.pointClicked.emit(float(self._hip_circle_start.x()), float(self._hip_circle_start.y()))
-                self.hipCircleRadiusChanged.emit(1.0)
+                self._hip_circle_preview = QGraphicsEllipseItem()
+                preview_pen = QPen(Qt.GlobalColor.white, 3, Qt.PenStyle.DashLine)
+                preview_pen.setCosmetic(True)
+                self._hip_circle_preview.setPen(preview_pen)
+                self._hip_circle_preview.setBrush(QBrush(Qt.BrushStyle.NoBrush))
+                self._hip_circle_preview.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+                self._hip_circle_preview.setZValue(200)
+                self.scene.addItem(self._hip_circle_preview)
+                self._hip_circle_preview.setRect(
+                    self._hip_circle_start.x() - 1.0,
+                    self._hip_circle_start.y() - 1.0, 2.0, 2.0
+                )
                 event.accept()
                 return
             if self.pair_placement_enabled:
@@ -143,9 +155,16 @@ class ImageView(QGraphicsView):
             return
         if self._hip_circle_start is not None:
             point = self.mapToScene(position)
-            radius = math.hypot(point.x() - self._hip_circle_start.x(),
-                                point.y() - self._hip_circle_start.y())
-            self.hipCircleRadiusChanged.emit(float(radius))
+            radius = max(1.0, math.hypot(
+                point.x() - self._hip_circle_start.x(),
+                point.y() - self._hip_circle_start.y()
+            ))
+            if self._hip_circle_preview is not None:
+                self._hip_circle_preview.setRect(
+                    self._hip_circle_start.x() - radius,
+                    self._hip_circle_start.y() - radius,
+                    2.0 * radius, 2.0 * radius
+                )
             event.accept()
             return
         if self._pair_dragging:
@@ -175,7 +194,9 @@ class ImageView(QGraphicsView):
             start = self._hip_circle_start
             radius = math.hypot(end.x() - start.x(), end.y() - start.y())
             self._hip_circle_start = None
-            self._hip_circle_preview = None
+            if self._hip_circle_preview is not None:
+                self.scene.removeItem(self._hip_circle_preview)
+                self._hip_circle_preview = None
             self.hipCircleDrawn.emit(float(start.x()), float(start.y()), float(max(radius, 1.0)))
             event.accept()
             return
@@ -1152,14 +1173,17 @@ class MainWindow(QMainWindow):
             self._log("Annotations are locked. Select Edit annotations first.")
             return
         side = self.side_selector.currentData()
-        self.hip_radii[f"{self.current_view_id}.{side}"] = max(5.0, min(300.0, radius))
-        if self._drag_original is not None:
-            view_id, original_key, previous = self._drag_original
-            self.annotation_history.append((view_id, original_key, previous))
-        self._drag_original = None
+        radius_key = f"{self.current_view_id}.{side}"
+        previous_radius = self.hip_radii.get(radius_key)
+        # Save the centre and fitted radius together as one drag operation.
+        self._place_landmark_at(side, "hip", x, y)
+        self.hip_radii[radius_key] = max(5.0, min(300.0, radius))
+        self.annotation_history.append((
+            self.current_view_id, f"__hip_radius__.{side}", previous_radius
+        ))
         self._show_current_view()
         self._refresh_live_measurements()
-        self._log(f"Femoral-head centre fixed on mouse-down; circle radius fitted by dragging ({radius:.1f} px). Adjust with the white radius handle.")
+        self._log(f"Placed femoral-head centre and fitted its circle by click-drag ({radius:.1f} px). The radius handle remains available for fine adjustment.")
 
     def _on_pair_drawn(self, x1: float, y1: float, x2: float, y2: float):
         if not self.annotation_mode.isChecked() or self.current_view_pixels is None:
