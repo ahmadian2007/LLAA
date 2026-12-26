@@ -34,6 +34,19 @@ def _homogeneous(matrix: np.ndarray) -> np.ndarray:
     return np.vstack((np.asarray(matrix, dtype=float), [0.0, 0.0, 1.0]))
 
 
+def _suspicious_duplicate_registration(
+    overlap_ratio: float, new_coverage_ratio: float, tx: float, ty: float,
+    rotation_degrees: float, scale: float,
+) -> bool:
+    """Flag near-identity full-overlap matches that add no new station coverage."""
+    near_identity = (
+        abs(float(tx)) < 3.0 and abs(float(ty)) < 3.0
+        and abs(float(rotation_degrees)) < 0.05
+        and abs(float(scale) - 1.0) < 0.002
+    )
+    return overlap_ratio >= 0.98 and new_coverage_ratio < 0.02 and near_identity
+
+
 def stitch_pair(
     base: SourceImage,
     moving: SourceImage,
@@ -120,7 +133,9 @@ def stitch_pair(
         and abs(rotation) < 0.05
         and abs(scale - 1.0) < 0.002
     )
-    suspicious_duplicate = overlap_ratio >= 0.98 and new_coverage_ratio < 0.02 and near_identity
+    suspicious_duplicate = _suspicious_duplicate_registration(
+        overlap_ratio, new_coverage_ratio, matrix[0, 2], matrix[1, 2], rotation, scale
+    )
     accepted = (
         count >= min_inliers
         and median_error <= max_median_error_px
