@@ -59,10 +59,17 @@ def calculate_side(points, spacing=None, side="Right", pixel_preview=False, cali
               "femur_shaft_dist","tibia_shaft_prox","tibia_shaft_dist",
               "df_med","df_lat","tp_med","tp_lat")
     missing=[k for k in required if k not in points]
-    raw={k:(np.asarray(value.pixel_coordinates, dtype=float)
-            if isinstance(value, Landmark) and value.pixel_coordinates is not None
-            else _p(points, k))
-         for k, value in points.items()}
+    raw={}
+    for key, value in points.items():
+        if isinstance(value, Landmark):
+            if value.status not in {ReviewStatus.ACCEPTED, ReviewStatus.EDITED}:
+                raise ValueError(f"{key} is not accepted; review the AI suggestion first.")
+            raw[key]=np.asarray(
+                value.pixel_coordinates if value.pixel_coordinates is not None
+                else (value.x, value.y), dtype=float
+            )
+        else:
+            raw[key]=np.asarray(value, dtype=float)
     if spacing is not None:
         row_mm,col_mm=map(float,spacing)
         if not(np.isfinite(row_mm) and np.isfinite(col_mm) and row_mm>0 and col_mm>0):
