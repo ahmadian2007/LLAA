@@ -13,6 +13,7 @@ This branch is the v2.1 development line. The v2.0 baseline on `main` is unchang
 - Added shared angle-annotation geometry used by both the editable canvas and exported raster. Callout rays now follow the same anatomical vectors as the numerical measurements; aTFA uses its lateral supplementary sector and HKA shows the included angle with signed deviation.
 - Repositioned JLCA at the medial distal-femoral/proximal-tibial joint-line endpoints. mLDFA/aLDFA and mMPTA/aMPTA are anchored at their respective axis/joint-line intersections; HKA, aTFA and aMFA callouts are placed near the knee region.
 - Added collision-aware label placement for landmark and angle labels in the editable canvas, exported PNG and DOCX-embedded image. Measurement summaries remain in a separate footer outside the radiographic field.
+- Added a Python 3.14 Windows/Linux CI workflow for geometry, annotation-layout and existing stitching unit tests.
 - Updated the PowerShell launcher to require Python 3.14, create the virtual environment with that interpreter, reject a pre-existing environment built with another Python minor version, and retain process-scoped execution-policy bypass before activation.
 
 ## Known gaps — not represented as complete
