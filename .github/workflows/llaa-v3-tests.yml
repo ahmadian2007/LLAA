@@ -29,5 +29,7 @@ jobs:
           cache: pip
       - name: Install LLAA 3.0
         run: python -m pip install -e "./LLAA_v3_0[dev,stitching]"
+      - name: Compile all application modules
+        run: python -m compileall -q LLAA_v3_0/src
       - name: Run tests
         run: python -m pytest "LLAA_v3_0/tests"
