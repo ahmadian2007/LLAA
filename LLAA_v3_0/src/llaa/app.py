@@ -466,7 +466,7 @@ class MainWindow(QMainWindow):
             "before interpreting signed varus/valgus, JLCA or MAD. Anatomical and mechanical axes are distinct. "
             "mLDTA remains unavailable until distal tibial joint-line and talar landmarks are added."
         )
-        message = "\\n".join(lines)
+        message = "\n".join(lines)
         self._log(message)
         QMessageBox.information(self, "Preliminary measurement preview", message)
 
