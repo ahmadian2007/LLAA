@@ -7,14 +7,20 @@ This branch is the v2.1 development line. The v2.0 baseline on `main` is unchang
 - Added a visible **Stitch 2–3 exposures** action to the main toolbar.
 - Added a visual review dialog showing each source exposure and the proposed panorama, plus an explicit accept/reject decision before the panorama becomes active. Rejecting discards the proposal and leaves the current image untouched.
 - The approval prompt reports registration confidence, inlier count, rotation, scale, overlap fraction and translation for each registered exposure.
-- Improved exported angle callout visibility: larger white text with a dark outline and thicker/larger white arcs. JLCA receives a larger arc radius to make the joint-line angle easier to see.
+- Reworked lower-limb angle geometry around explicit proximal/distal and medial/lateral landmark semantics. The calculation now receives laterality and reports signed mechanical tibiofemoral deviation (+ varus / − valgus), signed JLCA (+ medial convergence / − lateral convergence), and signed MAD (+ medial / − lateral).
+- Calculated mLDFA/aLDFA and mMPTA/aMPTA from proximal-directed axes and medial-to-lateral joint-line vectors, with anisotropic DICOM PixelSpacing applied before angle calculation when available.
+- Added bilateral geometry tests for neutral alignment, varus/valgus direction, isolated femoral/tibial angular changes, JLCA direction, MAD direction, calibration and laterality.
+- Added shared angle-annotation geometry used by both the editable canvas and exported raster. Callout rays now follow the same anatomical vectors as the numerical measurements; aTFA uses its lateral supplementary sector and HKA shows the included angle with signed deviation.
+- Repositioned JLCA at the medial distal-femoral/proximal-tibial joint-line endpoints. mLDFA/aLDFA and mMPTA/aMPTA are anchored at their respective axis/joint-line intersections; HKA, aTFA and aMFA callouts are placed near the knee region.
+- Added collision-aware label placement for landmark and angle labels in the editable canvas, exported PNG and DOCX-embedded image. Measurement summaries remain in a separate footer outside the radiographic field.
 - Updated the PowerShell launcher to require Python 3.14, create the virtual environment with that interpreter, reject a pre-existing environment built with another Python minor version, and retain process-scoped execution-policy bypass before activation.
 
 ## Known gaps — not represented as complete
 
 - The visual review workspace does not yet provide manual alignment adjustment controls.
 - The stitching algorithm remains feature-based partial-affine registration. It is not clinically validated and does not correct acquisition distortion without supported calibration data.
-- The current export JLCA placement is improved in size but still needs targeted clinical review of anchoring to the medial distal-femoral and proximal-tibial joint-line markers. The interactive canvas JLCA styling/position also needs corresponding work.
+- Collision-aware placement is heuristic; dense anatomy, unusually small images, extreme deformity or many closely spaced landmarks may still require visual review and layout refinement.
+- Signed conventions are explicitly documented in the software, but must be confirmed against the institution's preferred clinical reporting convention before use.
 - No local AI model, training pipeline, or annotation dataset manager is shipped yet. AI remains suggestion-only by design; the manual workflow remains the functional path.
 - Python 3.14 dependency installation and GUI execution have not been verified on a Windows machine in this development environment.
 
@@ -25,5 +31,5 @@ This branch is the v2.1 development line. The v2.0 baseline on `main` is unchang
 3. Confirm reject leaves the prior active image, calibration and landmarks unchanged.
 4. Confirm acceptance resets old landmarks and exposes the panorama only after approval.
 5. Verify calibration across image dimensions and DICOM row/column PixelSpacing.
-6. Review exported and interactive annotations at full resolution for overlap with anatomy.
+6. Review exported and interactive annotations at full resolution for overlap with anatomy and confirm the arc sector represents the reported angle.
 7. Perform independent radiologist review and geometric validation before any clinical use.
