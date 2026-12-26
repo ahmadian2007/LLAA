@@ -387,8 +387,9 @@ class MainWindow(QMainWindow):
         self.side_selector.addItem("Image-left", "image_left")
         self.side_selector.addItem("Image-right", "image_right")
         controls.addWidget(self.side_selector)
-        controls.addWidget(QLabel("Landmark"))
-        self.landmark_selector = QComboBox()
+        layout.addLayout(controls)
+        layout.addWidget(QLabel("Select landmark to place"))
+        self.landmark_selector = QListWidget()
         self.landmark_selector.addItems([
             "hip", "femoral_knee", "tibial_knee", "ankle",
             "femur_shaft_prox", "femur_shaft_dist",
@@ -396,8 +397,11 @@ class MainWindow(QMainWindow):
             "df_med", "df_lat", "tp_med", "tp_lat",
             "dt_med", "dt_lat", "talar_dome_center",
         ])
-        controls.addWidget(self.landmark_selector)
-        layout.addLayout(controls)
+        self.landmark_selector.setCurrentRow(0)
+        self.landmark_selector.setMinimumHeight(150)
+        self.landmark_selector.setMaximumHeight(210)
+        self.landmark_selector.setToolTip("Choose the landmark that the next image click will place.")
+        layout.addWidget(self.landmark_selector)
         self.annotation_mode = QCheckBox("Manual landmark placement (click image)")
         layout.addWidget(self.annotation_mode)
         edit_controls = QHBoxLayout()
@@ -759,7 +763,11 @@ class MainWindow(QMainWindow):
         if not (0 <= x < width and 0 <= y < height):
             return
         side = self.side_selector.currentData()
-        landmark_name = self.landmark_selector.currentText()
+        selected_landmark = self.landmark_selector.currentItem()
+        if selected_landmark is None:
+            self._log("Select a landmark before clicking the image.")
+            return
+        landmark_name = selected_landmark.text()
         key = f"{side}.{landmark_name}"
         frame = CoordinateFrame.MOSAIC if self.current_view_source is None else CoordinateFrame.PIXEL
         value_x, value_y = float(x), float(y)
