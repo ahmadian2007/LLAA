@@ -234,8 +234,10 @@ def calculate_side(p, scale=None, side="Right"):
         "medial convergence; negative = lateral convergence."
     )
     out["angle_convention_note"] = (
-        "mLDFA/aLDFA and mMPTA/aMPTA are lateral angles using proximal-directed axes "
-        "and medial-to-lateral joint-line endpoints. Verify landmark endpoint semantics."
+        "mLDFA/aLDFA are lateral angles using proximal-directed femoral axes and "
+        "medial-to-lateral joint-line endpoints. mMPTA/aMPTA are medial angles using "
+        "distal-directed tibial axes and lateral-to-medial joint-line endpoints. Verify "
+        "landmark endpoint semantics."
     )
     return out
 
