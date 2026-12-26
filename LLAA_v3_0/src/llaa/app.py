@@ -1309,22 +1309,6 @@ class MainWindow(QMainWindow):
                     table.item(row, 1).setText("—")
                     table.item(row, 2).setText("PixelSpacing missing")
                 continue
-            if missing:
-                missing_text = ", ".join(missing)
-                distal = {"dt_med", "dt_lat", "talar_dome_center"}
-                distal_missing = sorted(distal - set(side_points))
-                for row, (key, label, definition) in enumerate(self.angle_table_rows):
-                    table.item(row, 1).setText("—")
-                    if key == "mLDTA_deg":
-                        status = ("Awaiting " + ", ".join(distal_missing)
-                                  if distal_missing else "Awaiting core landmarks")
-                    else:
-                        status = f"Awaiting core landmarks ({len(missing)} missing)"
-                    table.item(row, 2).setText(status)
-                    table.item(row, 2).setToolTip(
-                        "Required for the complete alignment calculation: " + missing_text
-                    )
-                continue
             try:
                 result = calculate_side(
                     side_points, spacing=spacing,
@@ -1336,7 +1320,23 @@ class MainWindow(QMainWindow):
                     value_item, status_item = table.item(row, 1), table.item(row, 2)
                     if value is None:
                         value_item.setText("—")
-                        status_item.setText("Optional landmarks needed")
+                        dependencies = {
+                            "HKA_included_angle_deg": ("hip", "femoral_knee", "tibial_knee", "ankle"),
+                            "Mechanical_TFA_deviation_deg": ("hip", "femoral_knee", "tibial_knee", "ankle"),
+                            "mLDFA_deg": ("hip", "femoral_knee", "df_med", "df_lat"),
+                            "aLDFA_deg": ("femur_shaft_prox", "femur_shaft_dist", "df_med", "df_lat"),
+                            "mMPTA_deg": ("ankle", "tibial_knee", "tp_med", "tp_lat"),
+                            "aMPTA_deg": ("tibia_shaft_prox", "tibia_shaft_dist", "tp_med", "tp_lat"),
+                            "JLCA_signed_deg": ("df_med", "df_lat", "tp_med", "tp_lat"),
+                            "aTFA_lateral_deg": ("femur_shaft_prox", "femur_shaft_dist", "tibia_shaft_prox", "tibia_shaft_dist"),
+                            "aMFA_deg": ("femur_shaft_prox", "femur_shaft_dist", "hip", "femoral_knee"),
+                            "mLDTA_deg": ("dt_med", "dt_lat", "talar_dome_center", "tibial_knee"),
+                        }
+                        needed = dependencies.get(key, ())
+                        absent = [name for name in needed if name not in side_points]
+                        status_item.setText(
+                            "Awaiting " + ", ".join(absent) if absent else "Unavailable"
+                        )
                         status_item.setToolTip(definition)
                     else:
                         value_item.setText(f"{value:+.1f}°" if key in {
