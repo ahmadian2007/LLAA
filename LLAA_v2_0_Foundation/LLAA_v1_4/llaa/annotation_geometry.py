@@ -98,7 +98,10 @@ def angle_annotation_specs(points, values, side):
             direction = "varus" if value > 0.05 else "valgus" if value < -0.05 else "neutral"
             specs.append({
                 "key": "Mechanical_TFA_deviation_deg", "vertex": vertex,
-                "ray1": p["hip"], "ray2": p["ankle"],
+                "ray1": (vertex[0] + p["hip"][0] - p["femoral_knee"][0],
+                         vertex[1] + p["hip"][1] - p["femoral_knee"][1]),
+                "ray2": (vertex[0] + p["ankle"][0] - p["tibial_knee"][0],
+                         vertex[1] + p["ankle"][1] - p["tibial_knee"][1]),
                 "label": f"HKA: {abs(value):.1f}° {direction}",
                 "value": value, "radius": 52,
             })
