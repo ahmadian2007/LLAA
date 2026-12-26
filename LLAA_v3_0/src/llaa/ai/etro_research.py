@@ -181,9 +181,8 @@ class ETROResearchPipeline:
             "pretrained_network_downloads": False,
         }
 
-    def _detect_rois(self, source: SourceImage) -> dict[str, dict[str, tuple[float, float, float, float]]]:
+    def _detect_rois(self, source: SourceImage, intensity: np.ndarray) -> dict[str, dict[str, tuple[float, float, float, float]]]:
         torch = self.torch
-        intensity = _rescale_full_image(source)
         model_image = _resample_array(intensity, (1400, 4200))
         tensor = torch.from_numpy(np.stack([model_image / 255.0] * 3, axis=0)).float().to(self.device)
         with torch.no_grad():
@@ -223,6 +222,7 @@ class ETROResearchPipeline:
     def _predict_roi(
         self, source: SourceImage, joint: str,
         box: tuple[float, float, float, float], side: str,
+        intensity: np.ndarray,
     ) -> list[Landmark]:
         torch = self.torch
         x1, y1, x2, y2 = box
@@ -231,7 +231,6 @@ class ETROResearchPipeline:
         ix2, iy2 = min(w, int(np.ceil(x2))), min(h, int(np.ceil(y2)))
         if ix2 - ix1 < 8 or iy2 - iy1 < 8:
             raise ValueError(f"Invalid {side} {joint} ROI: {box}")
-        intensity = _rescale_full_image(source)
         crop = intensity[iy1:iy2, ix1:ix2]
         row_spacing, col_spacing = source.geometry.pixel_spacing or (1.0, 1.0)
         crop_512 = _resample_array(crop, (512, 512), (col_spacing, row_spacing))
@@ -267,9 +266,10 @@ class ETROResearchPipeline:
         return suggestions
 
     def suggest(self, source: SourceImage) -> tuple[dict[str, dict[str, tuple[float, float, float, float]]], list[Landmark]]:
-        rois = self._detect_rois(source)
+        intensity = _rescale_full_image(source)
+        rois = self._detect_rois(source, intensity)
         suggestions: list[Landmark] = []
         for side in ("image_left", "image_right"):
             for joint in ("femur", "knee", "ankle"):
-                suggestions.extend(self._predict_roi(source, joint, rois[side][ROI_LABELS[{"femur": 1, "knee": 3, "ankle": 4}[joint]]], side))
+                suggestions.extend(self._predict_roi(source, joint, rois[side][ROI_LABELS[{"femur": 1, "knee": 3, "ankle": 4}[joint]]], side, intensity))
         return rois, suggestions
