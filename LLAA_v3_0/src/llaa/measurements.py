@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import numpy as np
 
-from llaa.domain import CalibrationStatus, CoordinateFrame, Landmark, Measurement
+from llaa.domain import CalibrationStatus, CoordinateFrame, Landmark, Measurement, ReviewStatus
 
 
 CANONICAL_LANDMARKS = (
@@ -40,6 +40,8 @@ def _angle_between(a: np.ndarray, b: np.ndarray) -> float:
 
 
 def _validate_frames(landmarks: dict[str, Landmark], required: set[str]) -> CoordinateFrame:
+    if any(landmarks[key].status not in {ReviewStatus.ACCEPTED, ReviewStatus.EDITED} for key in required):
+        raise ValueError("Unapproved AI suggestions cannot be used for measurements; accept or edit each landmark first.")
     frames = {landmarks[key].frame for key in required}
     if len(frames) != 1:
         raise ValueError("All measurement landmarks must use the same coordinate frame.")
