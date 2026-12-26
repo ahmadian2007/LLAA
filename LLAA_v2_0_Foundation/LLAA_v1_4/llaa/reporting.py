@@ -14,7 +14,7 @@ MEASUREMENTS = [
     ("aLDFA", "aLDFA_deg", "Anatomical lateral distal femoral angle (°)", "81 ± 2°"),
     ("aMPTA", "aMPTA_deg", "Anatomical medial proximal tibial angle (°)", "87 ± 3°"),
     ("JLCA", "JLCA_signed_deg", "Joint line convergence angle (°)", "0–1° medial convergence; + medial / − lateral"),
-    ("MAD", "MAD_signed_mm", "Mechanical axis deviation (mm)", "+ medial / − lateral; physiological mean about +4 mm"),
+    ("MAD", "MAD_signed_mm", "Mechanical axis deviation from tibial joint-line center (mm)", "+ medial / − lateral; perpendicular offset"),
     ("FL", "Femoral_length_mm", "Femoral segment length (mm)", "—"),
     ("TL", "Tibial_length_mm", "Tibial segment length (mm)", "—"),
 ]
@@ -106,8 +106,10 @@ def export_docx(path, results, image_path=None):
     doc.add_heading("Technical notes", level=1)
     doc.add_paragraph(
         "MAD is reported only in millimetres when physical calibration is available. "
-        "Positive MAD indicates the mechanical axis is medial to the tibial knee centre; "
-        "negative MAD indicates it is lateral. Mechanical TFA deviation is positive for "
+        "Positive MAD indicates the hip-to-ankle mechanical axis lies medial to the centre " 
+        "of the proximal tibial joint line; "
+        "negative MAD indicates it is lateral. MAD is the perpendicular offset to that " 
+        "joint-line centre, not the interspinous-groove landmark. Mechanical TFA deviation is positive for "
         "varus and negative for valgus. JLCA is positive for medial convergence and negative "
         "for lateral convergence. Medial/lateral orientation is derived from the ordered "
         "medial-to-lateral joint-line endpoints. DICOM row and column PixelSpacing are "
