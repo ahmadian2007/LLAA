@@ -249,7 +249,7 @@ class MainWindow(QMainWindow):
                 root / "Segmentation" / "Ankle" / "Best_Segmentation_Ankle.pth",
                 enable_research_only=True,
             )
-            rois, suggestions = self.etro_pipeline.suggest(self.images[0])
+            rois, suggestions = self.etro_pipeline.suggest_with_rois(self.images[0])
             self.ai_suggestions = suggestions
             self.current_view_id = self.images[0].source_id
             self.current_view_source = self.images[0]
