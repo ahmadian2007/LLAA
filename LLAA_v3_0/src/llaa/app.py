@@ -423,8 +423,11 @@ class ImageView(QGraphicsView):
                 if all(k in side_points for k in ("hip", "femoral_knee", "tibial_knee", "ankle")):
                     fk, tk = xy("femoral_knee"), xy("tibial_knee")
                     center = ((fk[0] + tk[0]) / 2.0, (fk[1] + tk[1]) / 2.0)
-                    femoral_ray = (center[0] + xy("hip")[0] - fk[0],
-                                   center[1] + xy("hip")[1] - fk[1])
+                    # Draw the femoral mechanical axis as its presumed
+                    # distal extension below the knee, so both rays point
+                    # distally and the arc shows the true small HKA angle.
+                    femoral_ray = (center[0] + fk[0] - xy("hip")[0],
+                                   center[1] + fk[1] - xy("hip")[1])
                     tibial_ray = (center[0] + xy("ankle")[0] - tk[0],
                                   center[1] + xy("ankle")[1] - tk[1])
                     mtfa = values.get("Mechanical_TFA_deviation_deg")
@@ -756,7 +759,7 @@ class MainWindow(QMainWindow):
 
         # Live, per-side angle tables refreshed whenever manual landmarks change.
         self.angle_table_rows = [
-            ("HKA_included_angle_deg", "HKA", "Included angle between femoral and tibial mechanical axes."),
+            ("HKA_included_angle_deg", "HKA", "Angle between the distal extension of the femoral mechanical axis and the tibial mechanical axis; a straight limb is 0°."),
             ("Mechanical_TFA_deviation_deg", "Mechanical TFA", "Signed mechanical tibiofemoral deviation; positive varus, negative valgus."),
             ("mLDFA_deg", "mLDFA", "Mechanical lateral distal femoral angle."),
             ("aLDFA_deg", "aLDFA", "Anatomical lateral distal femoral angle."),
