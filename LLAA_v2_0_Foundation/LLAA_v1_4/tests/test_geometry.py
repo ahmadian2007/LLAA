@@ -127,6 +127,24 @@ class GeometryTests(unittest.TestCase):
             p_lateral["ankle"] = (-5 * medial, 200)
             self.assertAlmostEqual(calculate_side(p_lateral, 1, side)["MAD_signed_mm"], -5.0)
 
+
+    def test_mad_uses_tibial_joint_line_center_not_interspinous_groove(self):
+        for side in ("Right", "Left"):
+            medial = 1 if side == "Right" else -1
+            p = normal_points(side)
+            p["hip"] = (5 * medial, 0)
+            p["ankle"] = (5 * medial, 200)
+            p["tibial_knee"] = (40 * medial, 102)
+            result = calculate_side(p, 1, side)
+            self.assertAlmostEqual(result["MAD_signed_mm"], 5.0)
+
+            # Moving the tibial joint-line center 2 mm medially reduces
+            # the distance from the mechanical axis to that center to 3 mm.
+            p["tp_med"] = (2 * medial, 102)
+            p["tp_lat"] = (-2 * medial, 102)
+            result = calculate_side(p, 1, side)
+            self.assertAlmostEqual(result["MAD_signed_mm"], 3.0)
+
     def test_mad_withheld_without_calibration(self):
         result = calculate_side(normal_points(), None)
         self.assertIsNone(result["MAD_signed_mm"])
