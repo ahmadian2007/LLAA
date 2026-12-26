@@ -1,0 +1,29 @@
+name: LLAA 3.0 tests
+
+on:
+  push:
+    paths:
+      - "LLAA_v3_0/**"
+      - ".github/workflows/llaa-v3-tests.yml"
+  pull_request:
+    paths:
+      - "LLAA_v3_0/**"
+      - ".github/workflows/llaa-v3-tests.yml"
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - name: Install LLAA 3.0
+        run: python -m pip install -e "./LLAA_v3_0[dev,stitching]"
+      - name: Run tests
+        run: python -m pytest "LLAA_v3_0/tests"
