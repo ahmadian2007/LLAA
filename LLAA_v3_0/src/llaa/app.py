@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from llaa.dicom_io import load_image
+from llaa.display import dicom_display_uint8, raster_display_uint8
 from llaa.domain import CoordinateFrame, Landmark, ReviewStatus, SourceImage
 from llaa.geometry import pixel_to_calibrated_mm
 from llaa.measurements import calculate_hka, calculate_mad
@@ -50,12 +51,12 @@ class ImageView(QGraphicsView):
         self._press_position = None
         super().mouseReleaseEvent(event)
 
-    def show_array(self, pixels: np.ndarray, landmarks=None, rois=None):
-        x = pixels.astype(np.float32)
-        lo, hi = np.percentile(x, (0.5, 99.5))
-        if hi <= lo:
-            hi = lo + 1
-        display = np.clip((x - lo) * (255.0 / (hi - lo)), 0, 255).astype(np.uint8)
+    def show_array(self, pixels: np.ndarray, metadata=None, landmarks=None, rois=None):
+        metadata = metadata or {}
+        if metadata.get("modality") == "RASTER":
+            display = raster_display_uint8(pixels)
+        else:
+            display = dicom_display_uint8(pixels, metadata)
         h, w = display.shape
         qimg = QImage(display.data, w, h, w, QImage.Format.Format_Grayscale8).copy()
         self.scene.clear()
@@ -96,6 +97,7 @@ class MainWindow(QMainWindow):
         self.current_view_id: str | None = None
         self.current_view_source: SourceImage | None = None
         self.current_view_pixels: np.ndarray | None = None
+        self.current_view_metadata: dict = {}
         self.current_rois = None
         self.image_view = ImageView()
         self.image_view.pointClicked.connect(self._on_canvas_click)
@@ -188,6 +190,7 @@ class MainWindow(QMainWindow):
             self.current_view_id = loaded[0].source_id
             self.current_view_source = loaded[0]
             self.current_view_pixels = loaded[0].pixels
+            self.current_view_metadata = loaded[0].metadata
             self._show_current_view()
 
     def run_stitch(self):
@@ -201,6 +204,7 @@ class MainWindow(QMainWindow):
             self.current_view_id = "mosaic"
             self.current_view_source = None
             self.current_view_pixels = result.pixels
+            self.current_view_metadata = self.images[0].metadata
             self.current_rois = None
             self.ai_suggestions = []
             self._show_current_view()
@@ -257,6 +261,7 @@ class MainWindow(QMainWindow):
             self.current_view_id = self.images[0].source_id
             self.current_view_source = self.images[0]
             self.current_view_pixels = self.images[0].pixels
+            self.current_view_metadata = self.images[0].metadata
             self.current_rois = rois
             self._show_current_view()
             self._log(f"ETRO research inference complete: {len(suggestions)} suggestions. No points were approved.")
@@ -273,6 +278,7 @@ class MainWindow(QMainWindow):
         manual = list(self.manual_landmarks.get(self.current_view_id or "", {}).values())
         self.image_view.show_array(
             self.current_view_pixels,
+            metadata=self.current_view_metadata,
             landmarks=manual + self.ai_suggestions,
             rois=self.current_rois,
         )
@@ -397,10 +403,9 @@ class MainWindow(QMainWindow):
         path, _ = QFileDialog.getSaveFileName(self, "Export mosaic", "llaa_mosaic.tif", "TIFF (*.tif)")
         if not path:
             return
-        x = self.mosaic
-        lo, hi = np.percentile(x, (0.1, 99.9))
-        out = np.clip((x - lo) * (65535.0 / max(hi - lo, 1)), 0, 65535).astype(np.uint16)
-        Image.fromarray(out).save(path)
+        # Preserve the mosaic's source intensity values; do not percentile-stretch
+        # or rescale them during export. This is a derived display mosaic, not DICOM.
+        Image.fromarray(np.asarray(self.mosaic, dtype=np.float32)).save(path)
         if self.stitch_result is not None:
             provenance = {
                 "application": "LLAA 3.0.0a1",
