@@ -130,6 +130,8 @@ def calculate_hka(landmarks: dict[str,Landmark], calibration: CalibrationStatus)
     if not required.issubset(landmarks): raise ValueError(f"HKA requires {sorted(required)}.")
     frames={landmarks[k].frame for k in required}
     if len(frames)!=1 or CoordinateFrame.MOSAIC in frames: raise ValueError("HKA requires one non-mosaic source-image frame.")
+    if CoordinateFrame.PIXEL in frames:
+        raise ValueError("Raw pixel HKA is blocked; use calculate_side with DICOM PixelSpacing to correct pixel aspect ratio.")
     if any(landmarks[k].status not in {ReviewStatus.ACCEPTED,ReviewStatus.EDITED} for k in required):
         raise ValueError("Unapproved AI suggestions cannot be used for measurements.")
     p={k:_p(landmarks,k) for k in required}
