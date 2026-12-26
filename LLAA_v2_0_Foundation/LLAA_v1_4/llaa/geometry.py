@@ -210,8 +210,8 @@ def calculate_side(p, scale=None, side="Right"):
         out["JLCA_unsigned_deg"] = None
         out["JLCA_direction"] = None
 
-    if fem_anat_prox is not None and tib_anat_prox is not None:
-        acute = line_angle((0, 0), fem_anat_prox, (0, 0), tib_anat_prox)
+    if fem_anat_prox is not None and tib_anat_dist is not None:
+        acute = line_angle((0, 0), fem_anat_prox, (0, 0), tib_anat_dist)
         out["aTFA_lateral_deg"] = None if acute is None else 180.0 - acute
     else:
         out["aTFA_lateral_deg"] = None
