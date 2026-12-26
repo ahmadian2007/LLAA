@@ -6,6 +6,7 @@ import json
 import sys
 import math
 from dataclasses import asdict
+from copy import deepcopy
 from pathlib import Path
 
 import numpy as np
@@ -568,7 +569,7 @@ class MainWindow(QMainWindow):
         self._log(f"Undo: restored {key}.")
 
     def _on_handle_dragged(self, key: str, x: float, y: float):
-        if self.current_view_id is None or self.current_view_id in self.locked_views:
+        if self.current_view_id is None or self.current_view_id in self.locked_views or self.current_view_pixels is None:
             return
         if not (0 <= x < self.current_view_pixels.shape[1] and 0 <= y < self.current_view_pixels.shape[0]):
             return
@@ -588,7 +589,7 @@ class MainWindow(QMainWindow):
         if point is None:
             return
         if self._drag_original is None:
-            self._drag_original = (self.current_view_id, key, point)
+            self._drag_original = (self.current_view_id, key, deepcopy(point))
         point.x, point.y = float(x), float(y)
         point.pixel_coordinates = (float(x), float(y))
         if self.current_view_source is not None and self.current_view_source.geometry.calibration.status.value in {
@@ -742,7 +743,8 @@ class MainWindow(QMainWindow):
             }
             side_points = {
                 name: points[f"{side_key}.{name}"]
-                for name in required if f"{side_key}.{name}" in points
+                for name in required | {"dt_med", "dt_lat", "talar_dome_center"}
+                if f"{side_key}.{name}" in points
             }
             if not side_points:
                 lines.append(f"{side_label}: no landmarks placed.")
