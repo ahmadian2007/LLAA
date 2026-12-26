@@ -12,6 +12,7 @@ This branch is the v2.1 development line. The v2.0 baseline on `main` is unchang
 - Flagged a calibration/geometry gap: LLAA must distinguish Pixel Spacing from Imager Pixel Spacing and preserve Image Position/Orientation and calibration metadata before reporting millimetres or placing exposures in a common frame.
 - Verified the initial ETRO segmentation/ROI checkpoint inventory from Hugging Face and recorded four SHA-256 hashes in the integration blueprint. These files remain research-only CC BY-NC-SA 4.0 artifacts; no weights were downloaded or added to LLAA.
 - Refined the Lee et al. 2024 assessment: its landmark definitions closely match LLAA's canonical points, but the study used single-exposure AP radiographs and excluded several difficult cases (including overlapping bones, hardware and unclear outlines). Its reported validation cannot be assumed to cover stitched studies; the Zenodo archive license still requires direct inspection.
+- Checked the DICOM REG helper repository `brianmanderson/RegisteringImages`: its inspected revision is GPL-3.0, so it is reference-only unless LLAA explicitly accepts the copyleft terms or obtains separate permission.
 - No application source code, model weights, or runtime dependencies were changed or added in this audit commit.
 
 ## Open-source reuse assessment
