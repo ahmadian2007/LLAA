@@ -22,8 +22,8 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: "3.14"
-      - name: Install geometry dependency
-        run: python -m pip install --upgrade pip numpy
+      - name: Install test dependencies
+        run: python -m pip install --upgrade pip numpy opencv-python-headless
       - name: Run geometry and annotation tests
         working-directory: LLAA_v2_0_Foundation/LLAA_v1_4
         run: python -m unittest discover -s tests -v
