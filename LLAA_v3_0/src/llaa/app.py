@@ -422,6 +422,7 @@ class MainWindow(QMainWindow):
         self.hip_radii: dict[str, float] = {}
         self.locked_views: set[str] = set()
         self.annotation_history = []
+        self._pair_undo_boundaries: set[int] = set()
         self._drag_original = None
         self.status = QTextEdit()
         self.status.setReadOnly(True)
@@ -782,23 +783,30 @@ class MainWindow(QMainWindow):
     def _undo_annotation(self):
         if not self.annotation_history:
             return
-        view_id, key, previous = self.annotation_history.pop()
-        if key.startswith("__hip_radius__."):
-            side = key.split(".", 1)[1]
-            radius_key = f"{view_id}.{side}"
-            if previous is None:
-                self.hip_radii.pop(radius_key, None)
+        group_size = 2 if len(self.annotation_history) in self._pair_undo_boundaries else 1
+        self._pair_undo_boundaries.discard(len(self.annotation_history))
+        restored = []
+        for _ in range(group_size):
+            if not self.annotation_history:
+                break
+            view_id, key, previous = self.annotation_history.pop()
+            restored.append(key)
+            if key.startswith("__hip_radius__."):
+                side = key.split(".", 1)[1]
+                radius_key = f"{view_id}.{side}"
+                if previous is None:
+                    self.hip_radii.pop(radius_key, None)
+                else:
+                    self.hip_radii[radius_key] = float(previous)
             else:
-                self.hip_radii[radius_key] = float(previous)
-        else:
-            current = self.manual_landmarks.setdefault(view_id, {})
-            if previous is None:
-                current.pop(key, None)
-            else:
-                current[key] = previous
+                current = self.manual_landmarks.setdefault(view_id, {})
+                if previous is None:
+                    current.pop(key, None)
+                else:
+                    current[key] = previous
         self._show_current_view()
         self._refresh_live_measurements()
-        self._log(f"Undo: restored {key}.")
+        self._log("Undo: restored " + ", ".join(restored) + ".")
 
     def _on_handle_dragged(self, key: str, x: float, y: float):
         if self.current_view_id is None or self.current_view_id in self.locked_views or self.current_view_pixels is None:
@@ -905,6 +913,7 @@ class MainWindow(QMainWindow):
             return
         self._place_landmark_at(side, first, x1, y1)
         self._place_landmark_at(side, second, x2, y2)
+        self._pair_undo_boundaries.add(len(self.annotation_history))
         self._show_current_view()
         self._refresh_live_measurements()
         self._log(f"Created {first} → {second}; endpoints can now be adjusted independently.")
