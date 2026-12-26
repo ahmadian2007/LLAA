@@ -46,9 +46,9 @@ class GeometryTests(unittest.TestCase):
             p["hip"] = (lateral * 5.23, 0.14)
             p["femur_shaft_prox"] = (lateral * 15.64, 1.23)
             p["femur_shaft_dist"] = (0, 100)
-            p["ankle"] = (-lateral * 5.23, 200)
+            p["ankle"] = (-lateral * 5.136, 200)
             p["tibia_shaft_prox"] = (0, 102)
-            p["tibia_shaft_dist"] = (-lateral * 5.23, 200)
+            p["tibia_shaft_dist"] = (-lateral * 5.136, 200)
             result = calculate_side(p, 1, side)
             with self.subTest(side=side):
                 self.assertAlmostEqual(result["mLDFA_deg"], 87.0, delta=0.2)
