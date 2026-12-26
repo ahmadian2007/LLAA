@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
     QApplication, QFileDialog, QGraphicsPixmapItem, QGraphicsScene, QGraphicsItem,
     QGraphicsView, QMainWindow, QMessageBox, QSplitter, QTextEdit,
     QVBoxLayout, QHBoxLayout, QWidget, QLabel, QCheckBox, QComboBox, QPushButton,
-    QGraphicsEllipseItem, QGraphicsRectItem, QGraphicsSimpleTextItem, QGraphicsLineItem, QGraphicsPathItem, QListWidget, QListWidgetItem,
+    QGraphicsEllipseItem, QGraphicsRectItem, QGraphicsSimpleTextItem, QGraphicsLineItem, QGraphicsPathItem, QListWidget, QListWidgetItem, QScrollArea,
 )
 
 from llaa.dicom_io import load_image
@@ -530,7 +530,10 @@ class MainWindow(QMainWindow):
         self.measurement_summary.setStyleSheet("QLabel { background: #202832; color: #f2f5f8; border: 1px solid #526170; border-radius: 5px; padding: 8px; font-size: 11pt; }")
         layout.addWidget(self.measurement_summary)
         layout.addWidget(self.status)
-        splitter.addWidget(panel)
+        side_scroll = QScrollArea()
+        side_scroll.setWidgetResizable(True)
+        side_scroll.setWidget(panel)
+        splitter.addWidget(side_scroll)
         splitter.setSizes([1000, 400])
         self.setCentralWidget(splitter)
         self._build_menu()
