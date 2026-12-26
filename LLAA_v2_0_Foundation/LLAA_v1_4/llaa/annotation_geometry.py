@@ -151,7 +151,8 @@ def place_label(anchor, width, height, occupied=(), bounds=None, preferred_angle
             cy = anchor[1] + distance * math.sin(angle)
             rect = (cx - width / 2, cy - height / 2,
                     cx + width / 2, cy + height / 2)
-            score = sum(_overlap_area(rect, other) for other in occupied)
+            padded = (rect[0]-4, rect[1]-4, rect[2]+4, rect[3]+4)
+            score = sum(_overlap_area(padded, other) for other in occupied)
             if bounds is not None:
                 l, t, r, b = bounds
                 overflow = (max(0.0, l - rect[0]) + max(0.0, rect[2] - r) +
