@@ -26,7 +26,9 @@ def _signed_distance_to_line(point: np.ndarray, start: np.ndarray, end: np.ndarr
     norm = np.linalg.norm(vector)
     if norm == 0:
         raise ValueError("Axis endpoints must be distinct.")
-    return float(np.cross(vector, point - start) / norm)
+    offset = point - start
+    determinant = vector[0] * offset[1] - vector[1] * offset[0]
+    return float(determinant / norm)
 
 
 def _angle_between(a: np.ndarray, b: np.ndarray) -> float:
