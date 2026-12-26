@@ -140,8 +140,8 @@ class GeometryTests(unittest.TestCase):
 
             # Moving the tibial joint-line center 2 mm medially reduces
             # the distance from the mechanical axis to that center to 3 mm.
-            p["tp_med"] = (2 * medial, 102)
-            p["tp_lat"] = (-2 * medial, 102)
+            p["tp_med"] = (4 * medial, 102)
+            p["tp_lat"] = (0, 102)
             result = calculate_side(p, 1, side)
             self.assertAlmostEqual(result["MAD_signed_mm"], 3.0)
 
