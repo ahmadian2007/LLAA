@@ -71,39 +71,56 @@ def angle_annotation_specs(points, values, side):
         "tibial_knee", "tp_lat", radius=36)
     add("aMPTA_deg", ("tibia_shaft_prox", "tibia_shaft_dist"),
         ("tp_med", "tp_lat"), "tibia_shaft_prox", "tp_lat", radius=43)
-    add("aMFA_deg", ("femur_shaft_prox", "femur_shaft_dist"),
-        ("hip", "femoral_knee"), "femur_shaft_prox", "hip", radius=32)
+    # aMFA is displayed close to the distal femur, but the rays are translated
+    # from their true origins so their directions exactly match the calculation.
+    if all(k in p for k in ("femur_shaft_prox", "femur_shaft_dist",
+                            "hip", "femoral_knee")):
+        value = values.get("aMFA_deg")
+        if value is not None:
+            vertex = p["femoral_knee"]
+            specs.append({
+                "key": "aMFA_deg", "vertex": vertex,
+                "ray1": (vertex[0] + p["femur_shaft_prox"][0] - p["femur_shaft_dist"][0],
+                         vertex[1] + p["femur_shaft_prox"][1] - p["femur_shaft_dist"][1]),
+                "ray2": p["hip"], "label": f"aMFA: {value:.1f}°",
+                "value": value, "radius": 32,
+            })
 
     # aTFA is the lateral (supplementary) angle: proximal femoral ray and
-    # distal tibial ray, not two proximal rays.
+    # distal tibial ray, translated to the knee region for a local annotation.
     if all(k in p for k in ("femur_shaft_prox", "femur_shaft_dist",
                             "tibia_shaft_prox", "tibia_shaft_dist")):
-        vertex = line_intersection(p["femur_shaft_prox"], p["femur_shaft_dist"],
-                                   p["tibia_shaft_prox"], p["tibia_shaft_dist"])
         value = values.get("aTFA_lateral_deg")
-        if vertex is not None and value is not None:
+        if value is not None:
+            vertex = ((p["femur_shaft_dist"][0] + p["tibia_shaft_prox"][0]) / 2.0,
+                      (p["femur_shaft_dist"][1] + p["tibia_shaft_prox"][1]) / 2.0)
             specs.append({
                 "key": "aTFA_lateral_deg", "vertex": vertex,
-                "ray1": p["femur_shaft_prox"], "ray2": p["tibia_shaft_dist"],
+                "ray1": (vertex[0] + p["femur_shaft_prox"][0] - p["femur_shaft_dist"][0],
+                         vertex[1] + p["femur_shaft_prox"][1] - p["femur_shaft_dist"][1]),
+                "ray2": (vertex[0] + p["tibia_shaft_dist"][0] - p["tibia_shaft_prox"][0],
+                         vertex[1] + p["tibia_shaft_dist"][1] - p["tibia_shaft_prox"][1]),
                 "label": f"aTFA: {value:.1f}°", "value": value, "radius": 48,
             })
 
     # Mechanical HKA is shown at the knee region using the two clinically
-    # distinct knee centres; the reported value is signed varus/valgus deviation.
+    # distinct knee centres. The arc is the included angle; the label also
+    # reports its signed deviation (positive varus, negative valgus).
     if all(k in p for k in ("hip", "femoral_knee", "tibial_knee", "ankle")):
-        value = values.get("Mechanical_TFA_deviation_deg")
-        if value is not None:
+        deviation = values.get("Mechanical_TFA_deviation_deg")
+        included = values.get("HKA_included_angle_deg")
+        if deviation is not None and included is not None:
             vertex = ((p["femoral_knee"][0] + p["tibial_knee"][0]) / 2.0,
                       (p["femoral_knee"][1] + p["tibial_knee"][1]) / 2.0)
-            direction = "varus" if value > 0.05 else "valgus" if value < -0.05 else "neutral"
+            direction = "varus" if deviation > 0.05 else "valgus" if deviation < -0.05 else "neutral"
             specs.append({
                 "key": "Mechanical_TFA_deviation_deg", "vertex": vertex,
                 "ray1": (vertex[0] + p["hip"][0] - p["femoral_knee"][0],
                          vertex[1] + p["hip"][1] - p["femoral_knee"][1]),
                 "ray2": (vertex[0] + p["ankle"][0] - p["tibial_knee"][0],
                          vertex[1] + p["ankle"][1] - p["tibial_knee"][1]),
-                "label": f"HKA: {abs(value):.1f}° {direction}",
-                "value": value, "radius": 52,
+                "label": f"HKA: {included:.1f}° ({abs(deviation):.1f}° {direction})",
+                "value": included, "radius": 52,
             })
     return specs
 
