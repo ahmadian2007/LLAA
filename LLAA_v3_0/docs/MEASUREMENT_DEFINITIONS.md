@@ -62,3 +62,26 @@ Pairwise registration with near-identity transformation, at least 98% overlap an
 ## Validation still required
 
 Before clinical use, compare the implementation against independently annotated, calibrated full-length standing radiographs; establish inter-/intra-observer agreement; validate mirrored right/left cases, known varus/valgus cases, anisotropic spacing, projection and rotation effects, and each landmark definition. Synthetic unit tests are software checks, not clinical validation.
+
+
+## mLDTA landmark extension
+
+mLDTA is calculated only when all three additional landmarks have been placed and reviewed:
+
+- `dt_med`: medial distal tibial plafond/joint-line endpoint.
+- `dt_lat`: lateral distal tibial plafond/joint-line endpoint.
+- `talar_dome_center`: independently identified centre of the talar dome.
+
+The distal tibial mechanical axis uses the tibial knee centre and the talar-dome centre. The distal joint line uses the two plafond endpoints. The existing `ankle` landmark remains separately retained as the shared whole-limb/tibial mechanical-axis ankle centre; the app reports the offset between it and the talar-dome centre for review. It does not infer the plafond line from the ankle point.
+
+## Annotation editing controls
+
+- Click an image with manual placement enabled to create/update the selected landmark.
+- Drag a landmark handle to refine its position.
+- Drag the yellow handle on the femoral-head circle to adjust the circle radius; drag the hip-centre landmark to move its centre.
+- Undo reverts the most recent placement or completed drag.
+- Finish / Lock freezes edits on the current source exposure. Edit annotations unlocks it again.
+- Zoom and pan remain available through the image view.
+- Every edit changes the landmark review status to `edited`; the original source pixel coordinate is retained alongside calibrated coordinates where available.
+
+The current hip-circle overlay is an editable geometric aid, not an automatic fitted femoral-head contour. It does not replace radiologist confirmation.
