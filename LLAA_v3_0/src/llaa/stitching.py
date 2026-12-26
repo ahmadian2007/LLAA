@@ -101,8 +101,8 @@ def stitch_pair(
         raise RuntimeError("Registration produced an implausible mosaic canvas; manual review required.")
     warped = cv2.warpAffine(moving.pixels, shifted[:2], (out_w, out_h))
     base_shifted = cv2.warpAffine(base.pixels, offset_h[:2], (out_w, out_h))
-    mask_a = cv2.warpAffine(base_support, offset_h[:2], (out_w, out_h))
-    mask_b = cv2.warpAffine(moving_support, shifted[:2], (out_w, out_h))
+    mask_a = cv2.warpAffine(base_support, offset_h[:2], (out_w, out_h), flags=cv2.INTER_NEAREST)
+    mask_b = cv2.warpAffine(moving_support, shifted[:2], (out_w, out_h), flags=cv2.INTER_NEAREST)
     valid_a, valid_b = mask_a > 0, mask_b > 0
     overlap = int(np.logical_and(valid_a, valid_b).sum())
     overlap_ratio = overlap / max(min(int(valid_a.sum()), int(valid_b.sum())), 1)
