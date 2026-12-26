@@ -37,12 +37,15 @@ def compatible_patient_planes(a: ImageGeometry, b: ImageGeometry, angle_toleranc
                               spacing_relative_tolerance: float = 0.01) -> tuple[bool, str]:
     if not (a.has_patient_plane() and b.has_patient_plane()):
         return False, "Missing Image Position/Orientation/Pixel Spacing."
-    if a.frame_of_reference_uid and b.frame_of_reference_uid and a.frame_of_reference_uid != b.frame_of_reference_uid:
+    if not a.frame_of_reference_uid or not b.frame_of_reference_uid:
+        return False, "A matching FrameOfReferenceUID is required for metadata-based placement."
+    if a.frame_of_reference_uid != b.frame_of_reference_uid:
         return False, "FrameOfReferenceUID differs."
-    if bool(a.frame_of_reference_uid) != bool(b.frame_of_reference_uid):
-        return False, "FrameOfReferenceUID is present in only one image."
     oa = np.asarray(a.image_orientation_patient, dtype=float)
     ob = np.asarray(b.image_orientation_patient, dtype=float)
+    for orientation in (oa, ob):
+        if abs(np.linalg.norm(orientation[:3]) - 1.0) > 1e-3 or abs(np.linalg.norm(orientation[3:]) - 1.0) > 1e-3 or abs(np.dot(orientation[:3], orientation[3:])) > 1e-3:
+            return False, "Image Orientation direction cosines are not orthonormal."
     dot = np.clip(np.dot(oa[:3], ob[:3]), -1.0, 1.0)
     dot2 = np.clip(np.dot(oa[3:], ob[3:]), -1.0, 1.0)
     angle = max(np.degrees(np.arccos(dot)), np.degrees(np.arccos(dot2)))
