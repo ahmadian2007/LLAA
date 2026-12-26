@@ -111,28 +111,29 @@ def _length(points, a, b):
 
 
 def _signed_mad(physical, spacing):
-    """Positive medial, negative lateral; requires calibrated physical units."""
-    required = ("hip", "ankle", "tibial_knee")
+    """Perpendicular MAD from the Mikulicz line to tibial joint-line center.
+
+    Positive means the mechanical axis lies medial to the center of the
+    proximal tibial joint line; negative means lateral. Physical calibration
+    and the actual proximal tibial joint-line endpoints are required.
+    """
+    required = ("hip", "ankle", "tp_med", "tp_lat")
     if not all(k in physical for k in required) or spacing is None:
         return None
-    if all(k in physical for k in ("tp_med", "tp_lat")):
-        medial, lateral = physical["tp_med"], physical["tp_lat"]
-    elif all(k in physical for k in ("df_med", "df_lat")):
-        medial, lateral = physical["df_med"], physical["df_lat"]
-    else:
-        return None
+    medial, lateral = physical["tp_med"], physical["tp_lat"]
     lateral_vec = lateral - medial
     medial_unit = _unit(-lateral_vec)
     if medial_unit is None:
         return None
-    hip, ankle, knee = physical["hip"], physical["ankle"], physical["tibial_knee"]
+    joint_center = (medial + lateral) / 2.0
+    hip, ankle = physical["hip"], physical["ankle"]
     axis = ankle - hip
     denom = float(np.dot(axis, axis))
     if denom < 1e-10:
         return None
-    t = float(np.dot(knee - hip, axis) / denom)
+    t = float(np.dot(joint_center - hip, axis) / denom)
     axis_point = hip + t * axis
-    return float(np.dot(axis_point - knee, medial_unit))
+    return float(np.dot(axis_point - joint_center, medial_unit))
 
 
 def calculate_side(p, scale=None, side="Right"):
@@ -229,7 +230,9 @@ def calculate_side(p, scale=None, side="Right"):
                 *tibia_axis, *df_line, *tp_line)
     out["missing_landmarks"] = [k for k in required if k not in p]
     out["MAD_note"] = (
-        "MAD sign: positive = medial; negative = lateral. Requires physical calibration. "
+        "MAD is the perpendicular distance from the hip-to-ankle mechanical axis to the " 
+        "center of the proximal tibial joint line; positive = medial, negative = lateral. " 
+        "Requires physical calibration. "
         "Mechanical TFA sign: positive = varus; negative = valgus. JLCA sign: positive = "
         "medial convergence; negative = lateral convergence."
     )
