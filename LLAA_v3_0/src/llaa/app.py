@@ -204,6 +204,8 @@ class ImageView(QGraphicsView):
 
             angle_strokes = []
 
+            preferred_side_dx = 1
+
             def add_readable_label(text_item, anchor_x, anchor_y, offsets, color, font_size=12):
                 text_item.setBrush(QBrush(color))
                 font = QFont()
@@ -211,11 +213,28 @@ class ImageView(QGraphicsView):
                 font.setPointSize(font_size)
                 text_item.setFont(font)
                 text_item.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
-                candidates = list(offsets) + [
+                text_item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+                # First move each side's labels outward, away from the image-centre
+                # marker/axis. Then try the anatomical local offsets and wider positions.
+                outward = [
+                    (preferred_side_dx * dx, dy)
+                    for dx, dy in ((28, -24), (52, 12), (78, -58), (105, 42),
+                                   (135, -92), (165, 78), (205, -130), (235, 118))
+                ]
+                candidates = outward + list(offsets) + [
                     (18, -42), (18, 30), (-180, -42), (-180, 30),
                     (38, -8), (-205, -8), (-90, -65), (-90, 55),
                     (70, -75), (70, 55), (-240, -75), (-240, 55),
                     (0, -95), (0, 80), (-260, 0), (90, 0),
+                ]
+                local_rect = text_item.boundingRect()
+                step = max(24, int(max(local_rect.width(), local_rect.height()) + 12))
+                grid = [
+                    (gx, gy)
+                    for gy in range(4, max(5, h - int(local_rect.height()) - 3), step)
+                    for gx in (range(4, max(5, w - int(local_rect.width()) - 3), step)
+                               if preferred_side_dx > 0 else
+                               range(max(4, w - int(local_rect.width()) - 4), 3, -step))
                 ]
                 chosen = None
                 for dx, dy in candidates:
@@ -228,43 +247,35 @@ class ImageView(QGraphicsView):
                         and rect.right() <= w - 1 and rect.bottom() <= h - 1
                     )
                     hits_arc = any(stroke.intersects(rect_path) for stroke in angle_strokes)
-                    if (inside_image and not hits_arc
+                    hits_marker = any(rect.intersects(obstacle) for obstacle in marker_obstacles)
+                    if (inside_image and not hits_arc and not hits_marker
                             and not any(rect.intersects(old) for old in label_rects)):
                         chosen = rect
                         break
                 if chosen is None:
-                    # Search a coarse grid before accepting any fallback position.
-                    local_rect = text_item.boundingRect()
-                    step = max(80, int(max(local_rect.width(), local_rect.height()) + 24))
-                    for gy in range(8, max(9, h - int(local_rect.height()) - 4), step):
-                        for gx in range(8, max(9, w - int(local_rect.width()) - 4), step):
-                            text_item.setPos(gx, gy)
-                            rect = text_item.sceneBoundingRect().adjusted(-5, -4, 5, 4)
-                            rect_path = QPainterPath()
-                            rect_path.addRect(rect)
-                            if (not any(rect.intersects(old) for old in label_rects)
-                                    and not any(stroke.intersects(rect_path) for stroke in angle_strokes)):
-                                chosen = rect
-                                break
-                        if chosen is not None:
+                    for gx, gy in grid:
+                        text_item.setPos(gx, gy)
+                        rect = text_item.sceneBoundingRect().adjusted(-5, -4, 5, 4)
+                        rect_path = QPainterPath()
+                        rect_path.addRect(rect)
+                        if (not any(rect.intersects(old) for old in label_rects)
+                                and not any(rect.intersects(obstacle) for obstacle in marker_obstacles)
+                                and not any(stroke.intersects(rect_path) for stroke in angle_strokes)):
+                            chosen = rect
                             break
                 if chosen is None:
-                    # Keep the annotation visible; collision is preferable to omission
-                    # only in exceptionally crowded images where no free label region exists.
-                    text_item.setPos(max(2, min(anchor_x, w - text_item.boundingRect().width() - 2)),
-                                     max(2, min(anchor_y, h - text_item.boundingRect().height() - 2)))
-                    chosen = text_item.sceneBoundingRect().adjusted(-5, -4, 5, 4)
+                    # Never knowingly place an overlapping label. Keep the text item
+                    # out of the scene if this unusually crowded view has no free slot.
+                    return None
                 label_rects.append(chosen)
-                background = QGraphicsRectItem(text_item.boundingRect())
-                background.setPos(text_item.pos())
-                background.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
-                background.setBrush(QBrush(QColor(12, 18, 24, 235)))
-                background.setPen(QPen(QColor(12, 18, 24, 235), 0))
-                background.setZValue(79)
-                self.scene.addItem(background)
                 text_item.setZValue(80)
                 self.scene.addItem(text_item)
                 return chosen
+
+            marker_obstacles = []
+            for landmark in landmarks:
+                px, py = landmark.pixel_coordinates or (landmark.x, landmark.y)
+                marker_obstacles.append(QRectF(px - 13, py - 13, 26, 26))
 
             by_side = {}
             for landmark in landmarks:
@@ -273,6 +284,9 @@ class ImageView(QGraphicsView):
                 by_side.setdefault(side, {})[name] = landmark
             # Connected mechanical/anatomical axes and joint-line pairs.
             for side_name, side_points in by_side.items():
+                side_mean_x = sum((p.pixel_coordinates or (p.x, p.y))[0] for p in side_points.values()) / len(side_points)
+                preferred_side_dx = -1 if side_mean_x < w / 2 else 1
+
                 def xy(name):
                     item = side_points[name]
                     return item.pixel_coordinates or (item.x, item.y)
@@ -490,7 +504,9 @@ class ImageView(QGraphicsView):
                     circle_pen.setCosmetic(True)
                     circle.setPen(circle_pen)
                     circle.setBrush(QBrush(Qt.BrushStyle.NoBrush))
-                    circle.setData(0, f"__hip_circle__.{side}")
+                    # The outline is visual only: it must not intercept clicks intended
+                    # for the centre marker or the dedicated radius handle.
+                    circle.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
                     self.scene.addItem(circle)
                     radius_handle = QGraphicsEllipseItem(-9, -9, 18, 18)
                     radius_handle.setPos(hx + radius, hy)
@@ -500,7 +516,7 @@ class ImageView(QGraphicsView):
                     radius_handle.setPen(radius_pen)
                     radius_handle.setBrush(QBrush(Qt.GlobalColor.darkYellow))
                     radius_handle.setData(0, f"__hip_radius__.{side}")
-                    radius_handle.setZValue(20)
+                    radius_handle.setZValue(120)
                     self.scene.addItem(radius_handle)
             for landmark in landmarks:
                 px, py = landmark.pixel_coordinates or (landmark.x, landmark.y)
@@ -526,6 +542,7 @@ class ImageView(QGraphicsView):
                 }
                 name = landmark.key.split(".", 1)[-1]
                 label = QGraphicsSimpleTextItem(short_labels.get(name, name.replace("_", " ")))
+                label.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
                 label.setBrush(QBrush(marker_color))
                 offsets = {
                     "hip": (13, -25), "femoral_knee": (14, -25), "tibial_knee": (14, 12),
