@@ -1,5 +1,9 @@
 name: LLAA 3.0 tests
 
+concurrency:
+  group: llaa-v3-tests-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     paths:
