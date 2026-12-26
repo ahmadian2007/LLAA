@@ -429,6 +429,8 @@ class MainWindow(QMainWindow):
                 if isinstance(value, (int, float)):
                     ref = f" | reference: {reference[key]}" if key in reference else ""
                     lines.append(f" {key}: {value:.2f}{ref}")
+                elif isinstance(value, str):
+                    lines.append(f" {key}: {value}")
                 else:
                     lines.append(f" {key}: unavailable")
             lines.append(" " + data.get("MAD_note", ""))
