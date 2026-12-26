@@ -11,6 +11,7 @@ Updated: 2026-12-26
 - **Multi-exposure stitching:** sequential two-or-more-image feature registration with similarity transforms, source-to-final-mosaic transform composition, valid-pixel masks, overlap ratio, inlier coverage and error diagnostics. No projective homography is used. Overlap is not feather-blended; source images remain immutable.
 - **Mosaic export provenance:** exports a display TIFF plus a JSON sidecar containing source IDs, calibration states, source-to-mosaic transforms and registration diagnostics.
 - **Measurement primitives:** MAD uses the tibial joint-line midpoint; angle calculations require consistent calibrated coordinates. HKA is currently an unsigned included angle, not a final signed varus/valgus metric.
+- **Manual annotation:** the GUI has image-side and canonical-landmark selectors, click-to-place/update, source pixel-coordinate retention, automatic local-plane mm conversion only when calibration is marked verified, and JSON export of manual points plus unapproved AI suggestions.
 - **ETRO-MIT Lnd-Sgm research adapter:** optional offline ROI detector + VGG16-U-Net segmentation pipeline; SHA-256 verification; safe `weights_only=True` loading; no ImageNet downloads; 512×512 ROI preprocessing; model-specific output landmarks remain unapproved suggestions. GUI entry requires explicit research-only acknowledgement.
 - **Third-party notices:** ETRO source code Apache-2.0 and Ternaus decoder-block MIT notices are included. Research weights are not bundled.
 - **CI:** Windows and Ubuntu, Python 3.14, install and unit-test workflow.
@@ -18,7 +19,7 @@ Updated: 2026-12-26
 ## Important limits (not yet complete)
 
 - The new stitching engine is an initial feature-based prototype. It is not clinically validated, and sequential composition may accumulate drift. It does not yet solve a global multi-image optimization problem or use DICOM metadata for automatic station placement.
-- The current GUI supports loading, viewing, stitching, export and research-only ETRO suggestions. It does not yet include a complete manual landmark editor, annotation acceptance workflow, or clinical measurement report.
+- The current GUI supports loading, viewing, stitching, export, click-to-place manual landmarks, and research-only ETRO suggestions. Manual points can be re-placed to update a selected key and exported with their pixel/calibrated coordinate frame. Drag-to-edit handles, annotation adjudication/history, and clinical measurement reporting are not yet complete.
 - ETRO model weights are CC BY-NC-SA 4.0, research-only and explicitly not for diagnosis/clinical decisions. The adapter requires all four local checkpoint files with exact hashes. It has not yet been executed against the checkpoints in this branch.
 - ETRO channel semantics are deliberately retained as model-specific keys. The adapter does not automatically equate its single knee center with LLAA's distinct femoral and tibial knee centers or assign medial/lateral joint-line endpoints.
 - The model was trained for its own full-leg image/ROI pipeline. No claim is made that its performance transfers to LLAA acquisitions, stitched mosaics, hardware, severe deformity or local patient populations.
