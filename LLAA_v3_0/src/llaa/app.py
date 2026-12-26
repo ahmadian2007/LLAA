@@ -211,9 +211,12 @@ class MainWindow(QMainWindow):
         self.export_annotations_button = QPushButton("Export annotations…")
         self.export_annotations_button.clicked.connect(self.export_annotations)
         layout.addWidget(self.export_annotations_button)
-        self.measure_button = QPushButton("Calculate MAD / HKA preview")
+        self.measure_button = QPushButton("Calculate full alignment measurements")
         self.measure_button.clicked.connect(self.calculate_measurement_preview)
         layout.addWidget(self.measure_button)
+        self.measurement_summary = QLabel("Place the required landmarks to calculate alignment angles.")
+        self.measurement_summary.setWordWrap(True)
+        layout.addWidget(self.measurement_summary)
         layout.addWidget(self.status)
         splitter.addWidget(panel)
         splitter.setSizes([1000, 400])
@@ -293,6 +296,7 @@ class MainWindow(QMainWindow):
         self.current_rois = None
         self.ai_suggestions = []
         self._show_current_view()
+        self._refresh_live_measurements()
         self._log(f"Viewing exposure {row + 1}/{len(self.images)}: {image.path.name}")
 
     def run_stitch(self):
@@ -447,7 +451,62 @@ class MainWindow(QMainWindow):
         )
         self.manual_landmarks.setdefault(self.current_view_id or "", {})[key] = point
         self._show_current_view()
+        self._refresh_live_measurements()
         self._log(f"Placed {key} at pixel ({x:.1f}, {y:.1f}); coordinate frame={frame.value}.")
+
+    def _refresh_live_measurements(self):
+        if self.current_view_source is None or self.current_view_id is None:
+            self.measurement_summary.setText("Mosaic measurements are blocked until physical geometry is validated.")
+            return
+        points = self.manual_landmarks.get(self.current_view_id, {})
+        required = {
+            "hip", "femoral_knee", "tibial_knee", "ankle",
+            "femur_shaft_prox", "femur_shaft_dist",
+            "tibia_shaft_prox", "tibia_shaft_dist",
+            "df_med", "df_lat", "tp_med", "tp_lat",
+        }
+        summaries = []
+        spacing = self.current_view_source.geometry.pixel_spacing
+        calibration = self.current_view_source.geometry.calibration
+        for side_key, side_label in (("image_left", "Image-left"), ("image_right", "Image-right")):
+            side_points = {
+                name: points[f"{side_key}.{name}"]
+                for name in required if f"{side_key}.{name}" in points
+            }
+            if not side_points:
+                continue
+            missing = sorted(required - set(side_points))
+            if missing:
+                summaries.append(f"{side_label}: {len(missing)} landmarks remaining.")
+                continue
+            if spacing is None:
+                summaries.append(f"{side_label}: PixelSpacing missing; angles blocked.")
+                continue
+            try:
+                result = calculate_side(
+                    side_points, spacing=spacing,
+                    side="Right" if side_key == "image_right" else "Left",
+                    calibration_verified=calibration.status.value in {
+                        "verified_dicom_calibration", "manual_fiducial_calibration"
+                    },
+                )
+                summaries.append(
+                    f"{side_label}: HKA {result['HKA_included_angle_deg']:.1f}° | "
+                    f"mLDFA {result['mLDFA_deg']:.1f}° | mMPTA {result['mMPTA_deg']:.1f}° | "
+                    f"aLDFA {result['aLDFA_deg']:.1f}° | aMPTA {result['aMPTA_deg']:.1f}° | "
+                    f"JLCA {result['JLCA_signed_deg']:+.1f}° | "
+                    f"MAD {result['MAD_signed']:.1f} {result['MAD_unit']}"
+                )
+            except Exception as exc:
+                summaries.append(f"{side_label}: preview unavailable ({exc}).")
+        if not summaries:
+            summaries = ["Place the required landmarks to calculate alignment angles."]
+        if spacing is not None and calibration.status.value not in {
+            "verified_dicom_calibration", "manual_fiducial_calibration"
+        }:
+            summaries.append("PROVISIONAL: spacing unverified; distances are not clinical mm values.")
+        summaries.append("Research preview only. Confirm patient laterality; no mosaic measurements.")
+        self.measurement_summary.setText("\n".join(summaries))
 
     def calculate_measurement_preview(self):
         if self.current_view_source is None or self.current_view_id is None:
