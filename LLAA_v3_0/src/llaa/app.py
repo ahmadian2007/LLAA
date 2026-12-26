@@ -831,7 +831,7 @@ class MainWindow(QMainWindow):
         lines.append(
             "Image-left/right is not automatically equivalent to patient-left/right. Confirm laterality "
             "before interpreting signed varus/valgus, JLCA or MAD. Anatomical and mechanical axes are distinct. "
-            "mLDTA remains unavailable until distal tibial joint-line and talar landmarks are added."
+            "mLDTA is calculated only when distal plafond medial/lateral endpoints and a separately identified talar dome centre are present."
         )
         message = "\n".join(lines)
         self._log(message)
