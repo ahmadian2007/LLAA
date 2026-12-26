@@ -104,15 +104,6 @@ class ImageView(QGraphicsView):
                 # v2.1 interaction: mouse-down fixes the centre; drag changes radius.
                 self._hip_circle_start = self.mapToScene(position)
                 self.pointClicked.emit(float(self._hip_circle_start.x()), float(self._hip_circle_start.y()))
-                self._hip_circle_preview = QGraphicsEllipseItem(
-                    self._hip_circle_start.x() - 1, self._hip_circle_start.y() - 1, 2, 2
-                )
-                preview_pen = QPen(Qt.GlobalColor.white, 3, Qt.PenStyle.DashLine)
-                preview_pen.setCosmetic(True)
-                self._hip_circle_preview.setPen(preview_pen)
-                self._hip_circle_preview.setBrush(QBrush(Qt.BrushStyle.NoBrush))
-                self._hip_circle_preview.setZValue(200)
-                self.scene.addItem(self._hip_circle_preview)
                 self.hipCircleRadiusChanged.emit(1.0)
                 event.accept()
                 return
@@ -154,12 +145,6 @@ class ImageView(QGraphicsView):
             point = self.mapToScene(position)
             radius = math.hypot(point.x() - self._hip_circle_start.x(),
                                 point.y() - self._hip_circle_start.y())
-            if self._hip_circle_preview is not None:
-                self._hip_circle_preview.setRect(
-                    self._hip_circle_start.x() - radius,
-                    self._hip_circle_start.y() - radius,
-                    2 * radius, 2 * radius,
-                )
             self.hipCircleRadiusChanged.emit(float(radius))
             event.accept()
             return
@@ -190,9 +175,7 @@ class ImageView(QGraphicsView):
             start = self._hip_circle_start
             radius = math.hypot(end.x() - start.x(), end.y() - start.y())
             self._hip_circle_start = None
-            if self._hip_circle_preview is not None:
-                self.scene.removeItem(self._hip_circle_preview)
-                self._hip_circle_preview = None
+            self._hip_circle_preview = None
             self.hipCircleDrawn.emit(float(start.x()), float(start.y()), float(max(radius, 1.0)))
             event.accept()
             return
@@ -559,6 +542,7 @@ class ImageView(QGraphicsView):
                     # The outline is visual only: it must not intercept clicks intended
                     # for the centre marker or the dedicated radius handle.
                     circle.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+                    circle.setData(0, f"__hip_circle__.{side}")
                     self.scene.addItem(circle)
                     radius_handle = QGraphicsEllipseItem(-9, -9, 18, 18)
                     radius_handle.setPos(hx + radius, hy)
@@ -1143,7 +1127,18 @@ class MainWindow(QMainWindow):
         radius_key = f"{self.current_view_id}.{side}"
         if self._drag_original is None:
             self._drag_original = (self.current_view_id, f"__hip_radius__.{side}", self.hip_radii.get(radius_key))
-        self.hip_radii[radius_key] = max(1.0, min(300.0, float(radius)))
+        radius = max(1.0, min(300.0, float(radius)))
+        self.hip_radii[radius_key] = radius
+        point = self.manual_landmarks.get(self.current_view_id, {}).get(f"{side}.hip")
+        if point is None:
+            return
+        center = point.pixel_coordinates or (point.x, point.y)
+        for item in self.image_view.scene.items():
+            item_key = item.data(0)
+            if item_key == f"__hip_circle__.{side}":
+                item.setRect(center[0] - radius, center[1] - radius, 2 * radius, 2 * radius)
+            elif item_key == f"__hip_radius__.{side}":
+                item.setPos(center[0] + radius, center[1])
 
     def _on_hip_circle_drawn(self, x: float, y: float, radius: float):
         if not self.annotation_mode.isChecked() or self.current_view_pixels is None:
