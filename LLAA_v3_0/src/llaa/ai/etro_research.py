@@ -139,7 +139,6 @@ class ETROResearchPipeline:
             )
         import torch
         import torchvision
-        from torchvision.models.detection.faster_rcnn import FastRCNNPredictor
 
         self.torch = torch
         self.device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
