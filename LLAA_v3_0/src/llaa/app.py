@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QAction, QImage, QPixmap, QPen, QBrush, QPainterPath, QFont
+from PySide6.QtGui import QAction, QImage, QPixmap, QPen, QBrush, QPainterPath, QFont, QColor
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QGraphicsPixmapItem, QGraphicsScene, QGraphicsItem,
     QGraphicsView, QMainWindow, QMessageBox, QSplitter, QTextEdit,
@@ -170,6 +170,11 @@ class ImageView(QGraphicsView):
                     text_item.setPos(anchor_x + candidates[0][0], anchor_y + candidates[0][1])
                     chosen = text_item.sceneBoundingRect().adjusted(-4, -3, 4, 3)
                 label_rects.append(chosen)
+                background = QGraphicsRectItem(chosen)
+                background.setBrush(QBrush(QColor(12, 18, 24, 215)))
+                background.setPen(QPen(QColor(12, 18, 24, 215), 0))
+                background.setZValue(79)
+                self.scene.addItem(background)
                 text_item.setZValue(80)
                 self.scene.addItem(text_item)
 
@@ -202,7 +207,9 @@ class ImageView(QGraphicsView):
                         else:
                             path.lineTo(*point)
                     arc = QGraphicsPathItem(path)
-                    arc.setPen(QPen(color, 3))
+                    arc_pen = QPen(color, 3)
+                    arc_pen.setCosmetic(True)
+                    arc.setPen(arc_pen)
                     self.scene.addItem(arc)
                     mid = start + delta / 2.0
                     tip = (center[0] + radius * math.cos(mid), center[1] + radius * math.sin(mid))
@@ -222,7 +229,9 @@ class ImageView(QGraphicsView):
                         leader.lineTo(tip[0] + arrow_size * math.cos(angle),
                                       tip[1] + arrow_size * math.sin(angle))
                     leader_item = QGraphicsPathItem(leader)
-                    leader_item.setPen(QPen(color, 1.5))
+                    leader_pen = QPen(color, 1.5)
+                    leader_pen.setCosmetic(True)
+                    leader_item.setPen(leader_pen)
                     leader_item.setZValue(12)
                     self.scene.addItem(leader_item)
 
@@ -320,7 +329,9 @@ class ImageView(QGraphicsView):
                         p1 = side_points[first].pixel_coordinates or (side_points[first].x, side_points[first].y)
                         p2 = side_points[second].pixel_coordinates or (side_points[second].x, side_points[second].y)
                         line = QGraphicsLineItem(p1[0], p1[1], p2[0], p2[1])
-                        line.setPen(QPen(Qt.GlobalColor.cyan if "shaft" in first else Qt.GlobalColor.magenta, 4))
+                        line_pen = QPen(Qt.GlobalColor.cyan if "shaft" in first else Qt.GlobalColor.magenta, 4)
+                        line_pen.setCosmetic(True)
+                        line.setPen(line_pen)
                         self.scene.addItem(line)
                 if "hip" in side_points:
                     hx, hy = xy("hip")
@@ -330,7 +341,10 @@ class ImageView(QGraphicsView):
                     circle.setBrush(QBrush(Qt.BrushStyle.NoBrush))
                     self.scene.addItem(circle)
                     radius_handle = QGraphicsEllipseItem(hx + radius - 9, hy - 9, 18, 18)
-                    radius_handle.setPen(QPen(Qt.GlobalColor.yellow, 2))
+                    radius_pen = QPen(Qt.GlobalColor.yellow, 2)
+                radius_pen.setCosmetic(True)
+                radius_handle.setPen(radius_pen)
+                radius_handle.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
                     radius_handle.setBrush(QBrush(Qt.GlobalColor.darkYellow))
                     radius_handle.setData(0, f"__hip_radius__.{side}")
                     radius_handle.setZValue(20)
@@ -339,7 +353,10 @@ class ImageView(QGraphicsView):
                 px, py = landmark.pixel_coordinates or (landmark.x, landmark.y)
                 marker = QGraphicsEllipseItem(px - 11, py - 11, 22, 22)
                 marker_color = Qt.GlobalColor.green if landmark.source == "manual" else Qt.GlobalColor.yellow
-                marker.setPen(QPen(marker_color, 3))
+                marker_pen = QPen(marker_color, 3)
+                marker_pen.setCosmetic(True)
+                marker.setPen(marker_pen)
+                marker.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
                 marker.setBrush(QBrush(Qt.BrushStyle.NoBrush))
                 marker.setData(0, landmark.key)
                 marker.setZValue(50)
