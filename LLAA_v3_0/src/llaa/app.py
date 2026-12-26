@@ -29,6 +29,8 @@ from llaa.stitching import stitch_sequence
 
 class ImageView(QGraphicsView):
     pointClicked = Signal(float, float)
+    pointDragged = Signal(str, float, float)
+    dragFinished = Signal(str)
 
     def __init__(self):
         super().__init__()
@@ -37,13 +39,31 @@ class ImageView(QGraphicsView):
         self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
         self._press_position = None
+        self._drag_key = None
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
+            item = self.itemAt(event.position().toPoint())
+            key = item.data(0) if item is not None else None
+            if isinstance(key, str) and key:
+                self._drag_key = key
+                return
             self._press_position = event.position().toPoint()
         super().mousePressEvent(event)
 
+    def mouseMoveEvent(self, event):
+        if self._drag_key is not None:
+            point = self.mapToScene(event.position().toPoint())
+            self.pointDragged.emit(self._drag_key, float(point.x()), float(point.y()))
+            return
+        super().mouseMoveEvent(event)
+
     def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self._drag_key is not None:
+            key = self._drag_key
+            self._drag_key = None
+            self.dragFinished.emit(key)
+            return
         if event.button() == Qt.MouseButton.LeftButton and self._press_position is not None:
             position = event.position().toPoint()
             if (position - self._press_position).manhattanLength() <= 4:
@@ -52,8 +72,10 @@ class ImageView(QGraphicsView):
         self._press_position = None
         super().mouseReleaseEvent(event)
 
-    def show_array(self, pixels: np.ndarray, metadata=None, landmarks=None, rois=None):
+    def show_array(self, pixels: np.ndarray, metadata=None, landmarks=None, rois=None, hip_radii=None, angle_values=None):
         metadata = metadata or {}
+        hip_radii = hip_radii or {}
+        angle_values = angle_values or {}
         if metadata.get("modality") == "RASTER":
             display = raster_display_uint8(pixels)
         else:
@@ -141,17 +163,26 @@ class ImageView(QGraphicsView):
                         line.setPen(QPen(Qt.GlobalColor.cyan if "shaft" in first else Qt.GlobalColor.magenta, 4))
                         self.scene.addItem(line)
                 if "hip" in side_points:
-                    hx, hy = side_points["hip"].pixel_coordinates or (side_points["hip"].x, side_points["hip"].y)
-                    circle = QGraphicsEllipseItem(hx - 30, hy - 30, 60, 60)
+                    hx, hy = xy("hip")
+                    radius = float(hip_radii.get(side, 30.0))
+                    circle = QGraphicsEllipseItem(hx - radius, hy - radius, 2 * radius, 2 * radius)
                     circle.setPen(QPen(Qt.GlobalColor.yellow, 3))
                     circle.setBrush(QBrush(Qt.BrushStyle.NoBrush))
                     self.scene.addItem(circle)
+                    radius_handle = QGraphicsEllipseItem(hx + radius - 9, hy - 9, 18, 18)
+                    radius_handle.setPen(QPen(Qt.GlobalColor.yellow, 2))
+                    radius_handle.setBrush(QBrush(Qt.GlobalColor.darkYellow))
+                    radius_handle.setData(0, f"__hip_radius__.{side}")
+                    radius_handle.setZValue(20)
+                    self.scene.addItem(radius_handle)
             for landmark in landmarks:
                 px, py = landmark.pixel_coordinates or (landmark.x, landmark.y)
-                marker = QGraphicsEllipseItem(px - 8, py - 8, 16, 16)
+                marker = QGraphicsEllipseItem(px - 11, py - 11, 22, 22)
                 marker_color = Qt.GlobalColor.green if landmark.source == "manual" else Qt.GlobalColor.yellow
                 marker.setPen(QPen(marker_color, 3))
                 marker.setBrush(QBrush(Qt.BrushStyle.NoBrush))
+                marker.setData(0, landmark.key)
+                marker.setZValue(30)
                 self.scene.addItem(marker)
                 label = QGraphicsSimpleTextItem(landmark.key)
                 label.setBrush(QBrush(marker_color))
@@ -178,6 +209,12 @@ class MainWindow(QMainWindow):
         self.current_rois = None
         self.image_view = ImageView()
         self.image_view.pointClicked.connect(self._on_canvas_click)
+        self.image_view.pointDragged.connect(self._on_handle_dragged)
+        self.image_view.dragFinished.connect(self._on_handle_drag_finished)
+        self.hip_radii: dict[str, float] = {}
+        self.locked_views: set[str] = set()
+        self.annotation_history = []
+        self._drag_original = None
         self.status = QTextEdit()
         self.status.setReadOnly(True)
         self.status.setMaximumHeight(180)
@@ -203,11 +240,23 @@ class MainWindow(QMainWindow):
             "femur_shaft_prox", "femur_shaft_dist",
             "tibia_shaft_prox", "tibia_shaft_dist",
             "df_med", "df_lat", "tp_med", "tp_lat",
+            "dt_med", "dt_lat", "talar_dome_center",
         ])
         controls.addWidget(self.landmark_selector)
         layout.addLayout(controls)
         self.annotation_mode = QCheckBox("Manual landmark placement (click image)")
         layout.addWidget(self.annotation_mode)
+        edit_controls = QHBoxLayout()
+        self.edit_annotations_button = QPushButton("Edit annotations")
+        self.edit_annotations_button.clicked.connect(self._enable_annotation_editing)
+        self.finish_annotations_button = QPushButton("Finish / Lock")
+        self.finish_annotations_button.clicked.connect(self._finish_annotation_editing)
+        self.undo_annotation_button = QPushButton("Undo")
+        self.undo_annotation_button.clicked.connect(self._undo_annotation)
+        edit_controls.addWidget(self.edit_annotations_button)
+        edit_controls.addWidget(self.finish_annotations_button)
+        edit_controls.addWidget(self.undo_annotation_button)
+        layout.addLayout(edit_controls)
         self.export_annotations_button = QPushButton("Export annotations…")
         self.export_annotations_button.clicked.connect(self.export_annotations)
         layout.addWidget(self.export_annotations_button)
@@ -275,6 +324,9 @@ class MainWindow(QMainWindow):
         self.mosaic = None
         self.stitch_result = None
         self.manual_landmarks.clear()
+        self.hip_radii.clear()
+        self.locked_views.clear()
+        self.annotation_history.clear()
         self.ai_suggestions = []
         self.current_rois = None
         if loaded:
@@ -284,6 +336,7 @@ class MainWindow(QMainWindow):
             self.current_view_pixels = loaded[0].pixels
             self.current_view_metadata = loaded[0].metadata
             self._show_current_view()
+            self._refresh_live_measurements()
 
     def _select_source_image(self, row: int):
         if row < 0 or row >= len(self.images):
@@ -421,10 +474,120 @@ class MainWindow(QMainWindow):
             metadata=self.current_view_metadata,
             landmarks=manual + self.ai_suggestions,
             rois=self.current_rois,
+            hip_radii={key.split(".", 1)[1]: value for key, value in self.hip_radii.items() if key.startswith((self.current_view_id or "") + ".")},
+            angle_values=self._current_angle_values(),
         )
+
+    def _current_angle_values(self):
+        if self.current_view_source is None or self.current_view_id is None:
+            return {}
+        spacing = self.current_view_source.geometry.pixel_spacing
+        if spacing is None:
+            return {}
+        points = self.manual_landmarks.get(self.current_view_id, {})
+        required = {
+            "hip", "femoral_knee", "tibial_knee", "ankle",
+            "femur_shaft_prox", "femur_shaft_dist",
+            "tibia_shaft_prox", "tibia_shaft_dist",
+            "df_med", "df_lat", "tp_med", "tp_lat",
+        }
+        result = {}
+        for side in ("image_left", "image_right"):
+            values = {name: points[f"{side}.{name}"] for name in required if f"{side}.{name}" in points}
+            if required.issubset(values):
+                try:
+                    result[side] = calculate_side(
+                        values, spacing=spacing, side="Right" if side == "image_right" else "Left",
+                        calibration_verified=self.current_view_source.geometry.calibration.status.value in {
+                            "verified_dicom_calibration", "manual_fiducial_calibration"
+                        },
+                    )
+                except Exception:
+                    pass
+        return result
+
+    def _enable_annotation_editing(self):
+        if self.current_view_id is None or self.current_view_source is None:
+            QMessageBox.information(self, "Edit annotations", "Select an original source exposure first.")
+            return
+        self.locked_views.discard(self.current_view_id)
+        self.annotation_mode.setChecked(True)
+        self._log("Annotation editing enabled for the current source exposure.")
+
+    def _finish_annotation_editing(self):
+        if self.current_view_id is None:
+            return
+        self.locked_views.add(self.current_view_id)
+        self.annotation_mode.setChecked(False)
+        self._log("Annotations locked for the current source exposure. Choose Edit annotations to unlock.")
+
+    def _undo_annotation(self):
+        if not self.annotation_history:
+            return
+        view_id, key, previous = self.annotation_history.pop()
+        current = self.manual_landmarks.setdefault(view_id, {})
+        if previous is None:
+            current.pop(key, None)
+        else:
+            current[key] = previous
+        self._show_current_view()
+        self._refresh_live_measurements()
+        self._log(f"Undo: restored {key}.")
+
+    def _on_handle_dragged(self, key: str, x: float, y: float):
+        if self.current_view_id is None or self.current_view_id in self.locked_views:
+            return
+        if not (0 <= x < self.current_view_pixels.shape[1] and 0 <= y < self.current_view_pixels.shape[0]):
+            return
+        if key.startswith("__hip_radius__."):
+            side = key.split(".", 1)[1]
+            point = self.manual_landmarks.get(self.current_view_id, {}).get(f"{side}.hip")
+            if point is None:
+                return
+            center = point.pixel_coordinates or (point.x, point.y)
+            radius_key = f"{self.current_view_id}.{side}"
+            if self._drag_original is None:
+                self._drag_original = (self.current_view_id, key, self.hip_radii.get(radius_key, 30.0))
+            self.hip_radii[radius_key] = max(8.0, min(300.0, math.hypot(x - center[0], y - center[1])))
+            self._show_current_view()
+            return
+        point = self.manual_landmarks.get(self.current_view_id, {}).get(key)
+        if point is None:
+            return
+        if self._drag_original is None:
+            self._drag_original = (self.current_view_id, key, point)
+        point.x, point.y = float(x), float(y)
+        point.pixel_coordinates = (float(x), float(y))
+        if self.current_view_source is not None and self.current_view_source.geometry.calibration.status.value in {
+            "verified_dicom_calibration", "manual_fiducial_calibration"
+        }:
+            try:
+                calibrated = pixel_to_calibrated_mm(y, x, self.current_view_source.geometry)
+                point.x, point.y = float(calibrated[0]), float(calibrated[1])
+                point.frame = CoordinateFrame.CALIBRATED
+            except ValueError:
+                point.frame = CoordinateFrame.PIXEL
+        else:
+            point.frame = CoordinateFrame.PIXEL
+        point.status = ReviewStatus.EDITED
+        self._show_current_view()
+        self._refresh_live_measurements()
+
+    def _on_handle_drag_finished(self, key: str):
+        if self._drag_original is not None:
+            view_id, original_key, previous = self._drag_original
+            if original_key.startswith("__hip_radius__."):
+                self.annotation_history.append((view_id, original_key, previous))
+            else:
+                self.annotation_history.append((view_id, original_key, previous))
+        self._drag_original = None
+        self._log(f"Adjusted annotation handle {key}.")
 
     def _on_canvas_click(self, x: float, y: float):
         if not self.annotation_mode.isChecked() or self.current_view_pixels is None:
+            return
+        if self.current_view_id in self.locked_views:
+            self._log("Annotations are locked. Select Edit annotations first.")
             return
         height, width = self.current_view_pixels.shape
         if not (0 <= x < width and 0 <= y < height):
@@ -445,11 +608,15 @@ class MainWindow(QMainWindow):
                     notes += " Coordinates stored in calibrated local image-plane millimetres."
                 except ValueError as exc:
                     notes += f" Calibration conversion blocked: {exc}"
+        previous = self.manual_landmarks.get(self.current_view_id or "", {}).get(key)
+        self.annotation_history.append((self.current_view_id or "", key, previous))
         point = Landmark(
             key, value_x, value_y, frame, ReviewStatus.ACCEPTED,
             source="manual", notes=notes, pixel_coordinates=(float(x), float(y)),
         )
         self.manual_landmarks.setdefault(self.current_view_id or "", {})[key] = point
+        if landmark_name == "hip":
+            self.hip_radii.setdefault(f"{self.current_view_id}.{side}", 30.0)
         self._show_current_view()
         self._refresh_live_measurements()
         self._log(f"Placed {key} at pixel ({x:.1f}, {y:.1f}); coordinate frame={frame.value}.")
@@ -490,12 +657,15 @@ class MainWindow(QMainWindow):
                         "verified_dicom_calibration", "manual_fiducial_calibration"
                     },
                 )
+                mldta = result.get("mLDTA_deg")
                 summaries.append(
                     f"{side_label}: HKA {result['HKA_included_angle_deg']:.1f}° | "
                     f"mLDFA {result['mLDFA_deg']:.1f}° | mMPTA {result['mMPTA_deg']:.1f}° | "
                     f"aLDFA {result['aLDFA_deg']:.1f}° | aMPTA {result['aMPTA_deg']:.1f}° | "
                     f"JLCA {result['JLCA_signed_deg']:+.1f}° | "
-                    f"MAD {result['MAD_signed']:.1f} {result['MAD_unit']}"
+                    f"MAD {result['MAD_signed']:.1f} {result['MAD_unit']} | "
+                    f"mLDTA {mldta:.1f}°" if mldta is not None else
+                    f"{side_label}: mLDTA awaiting distal plafond and talar landmarks."
                 )
             except Exception as exc:
                 summaries.append(f"{side_label}: preview unavailable ({exc}).")
@@ -558,7 +728,7 @@ class MainWindow(QMainWindow):
                 for name in (
                     "HKA_included_angle_deg", "Mechanical_TFA_deviation_deg",
                     "mLDFA_deg", "mMPTA_deg", "aLDFA_deg", "aMPTA_deg",
-                    "JLCA_signed_deg", "JLCA_unsigned_deg", "aTFA_lateral_deg", "aMFA_deg",
+                    "JLCA_signed_deg", "JLCA_unsigned_deg", "aTFA_lateral_deg", "aMFA_deg", "mLDTA_deg",
                 ):
                     value = result.get(name)
                     lines.append(f"{side_label} {name}: {value:.2f}°" if value is not None else f"{side_label} {name}: —")
