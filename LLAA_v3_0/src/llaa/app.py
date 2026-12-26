@@ -52,6 +52,7 @@ class ImageView(QGraphicsView):
         self.pair_placement_enabled = True
         self._pair_start = None
         self._pair_dragging = False
+        self._pair_preview = None
 
     def _zoom(self, factor: float):
         current = abs(self.transform().m11())
@@ -99,6 +100,16 @@ class ImageView(QGraphicsView):
             if self.pair_placement_enabled:
                 self._pair_start = self.mapToScene(position)
                 self._pair_dragging = True
+                # Show a live rubber-band line while the user is drawing.
+                self._pair_preview = QGraphicsLineItem(
+                    self._pair_start.x(), self._pair_start.y(),
+                    self._pair_start.x(), self._pair_start.y()
+                )
+                preview_pen = QPen(Qt.GlobalColor.yellow, 3, Qt.PenStyle.DashLine)
+                preview_pen.setCosmetic(True)
+                self._pair_preview.setPen(preview_pen)
+                self._pair_preview.setZValue(200)
+                self.scene.addItem(self._pair_preview)
                 event.accept()
                 return
             self._press_position = position
@@ -121,6 +132,11 @@ class ImageView(QGraphicsView):
             event.accept()
             return
         if self._pair_dragging:
+            point = self.mapToScene(position)
+            if self._pair_preview is not None and self._pair_start is not None:
+                self._pair_preview.setLine(
+                    self._pair_start.x(), self._pair_start.y(), point.x(), point.y()
+                )
             event.accept()
             return
         if self._drag_key is not None:
@@ -142,6 +158,9 @@ class ImageView(QGraphicsView):
             start = self._pair_start
             self._pair_start = None
             self._pair_dragging = False
+            if self._pair_preview is not None:
+                self.scene.removeItem(self._pair_preview)
+                self._pair_preview = None
             if start is not None and (event.position().toPoint() - self.mapFromScene(start)).manhattanLength() > 5:
                 self.pairDrawn.emit(float(start.x()), float(start.y()), float(end.x()), float(end.y()))
             elif start is not None:
@@ -895,8 +914,12 @@ class MainWindow(QMainWindow):
         else:
             point.frame = CoordinateFrame.PIXEL
         point.status = ReviewStatus.EDITED
-        self._show_current_view()
-        self._refresh_live_measurements()
+        # Move the existing graphics item in-place during drag. Rebuilding the
+        # entire radiograph/annotation scene on every mouse event caused lag.
+        for item in self.image_view.scene.items():
+            if item.data(0) == key:
+                item.setPos(float(x), float(y))
+                break
 
     def _on_handle_drag_finished(self, key: str):
         if self._drag_original is not None:
@@ -906,6 +929,8 @@ class MainWindow(QMainWindow):
             else:
                 self.annotation_history.append((view_id, original_key, previous))
         self._drag_original = None
+        self._show_current_view()
+        self._refresh_live_measurements()
         self._log(f"Adjusted annotation handle {key}.")
 
     def _place_landmark_at(self, side: str, landmark_name: str, x: float, y: float):
