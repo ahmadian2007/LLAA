@@ -37,7 +37,7 @@ def stitch_pair(base: SourceImage, moving: SourceImage, *, min_matches: int = 12
         raise RuntimeError("Insufficient image features; manual alignment is required.")
     matcher = cv2.BFMatcher(norm)
     pairs = matcher.knnMatch(des_b, des_a, k=2)
-    good = [m for m, n in pairs if m.distance < 0.72 * n.distance]
+    good = [pair[0] for pair in pairs if len(pair) >= 2 and pair[0].distance < 0.72 * pair[1].distance]
     if len(good) < min_matches:
         raise RuntimeError(f"Only {len(good)} feature matches; minimum is {min_matches}.")
     src = np.float32([kp_b[m.queryIdx].pt for m in good])
@@ -64,8 +64,9 @@ def stitch_pair(base: SourceImage, moving: SourceImage, *, min_matches: int = 12
     all_corners = np.vstack((np.array([[0, 0], [w, 0], [w, h], [0, h]], dtype=float), moved_corners))
     min_xy = np.floor(all_corners.min(axis=0)).astype(int)
     max_xy = np.ceil(all_corners.max(axis=0)).astype(int)
-    offset = np.array([[1.0, 0.0, -min_xy[0]], [0.0, 1.0, -min_xy[1]]], dtype=float)
-    shifted = offset @ np.vstack((matrix, [0, 0, 1]))
+    offset_h = np.array([[1.0, 0.0, -min_xy[0]], [0.0, 1.0, -min_xy[1]], [0.0, 0.0, 1.0]], dtype=float)
+    offset = offset_h[:2]
+    shifted = offset_h @ np.vstack((matrix, [0, 0, 1]))
     out_w, out_h = (max_xy - min_xy).tolist()
     warped = cv2.warpAffine(moving.pixels, shifted[:2], (out_w, out_h))
     base_shifted = cv2.warpAffine(base.pixels, offset, (out_w, out_h))
