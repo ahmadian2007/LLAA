@@ -68,3 +68,12 @@ Tests must be run on the target Windows/Python 3.14 environment before relying o
 ## Clinical safety
 
 This software is a research prototype and is not a validated medical device. Stitching may fail on low-texture, collimated, rotated, differently exposed or geometrically incompatible radiographs. A radiologist must independently verify image geometry, overlap anatomy, laterality, calibration, landmarks and measurements. Do not use this software as the sole basis for diagnosis or surgical planning.
+
+
+## Expanded stitching integration direction
+
+Two complementary external approaches have now been assessed:
+- [Automated-X-ray-Stitching](https://github.com/shivamd2502/Automated-X-ray-Stitching): SIFT/FLANN + RANSAC and a ground-truth benchmark. Its repository has no declared license, so no source code is copied.
+- [biomedia-mira/stitching](https://github.com/biomedia-mira/stitching): Apache-2.0 physical-coordinate multi-station resampling. Its geometry/provenance design is a stronger foundation when DICOM origin, orientation and spacing are trustworthy.
+
+The intended LLAA architecture is physical-coordinate placement first, constrained feature registration as a guarded fallback, and SIFT/FLANN as a research comparator. These backends are not yet integrated into the runtime; see the detailed assessment for compatibility and validation gates.
