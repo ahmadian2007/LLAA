@@ -106,6 +106,7 @@ class Landmark:
     source: str = "manual"
     model_id: str | None = None
     notes: str = ""
+    pixel_coordinates: tuple[float, float] | None = None
 
 
 @dataclass
