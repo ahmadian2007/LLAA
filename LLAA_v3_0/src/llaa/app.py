@@ -42,9 +42,33 @@ class ImageView(QGraphicsView):
         self._press_position = None
         self._drag_key = None
 
+    def _zoom(self, factor: float):
+        current = abs(self.transform().m11())
+        target = max(0.05, min(12.0, current * factor))
+        if current > 0:
+            factor = target / current
+        self.scale(factor, factor)
+
+    def zoom_in(self):
+        self._zoom(1.25)
+
+    def zoom_out(self):
+        self._zoom(1.0 / 1.25)
+
+    def actual_size(self):
+        if not self.scene.items():
+            return
+        self.resetTransform()
+        self.centerOn(self.scene.itemsBoundingRect().center())
+
+    def fit_image(self):
+        bounds = self.scene.itemsBoundingRect()
+        if not bounds.isNull():
+            self.fitInView(bounds, Qt.AspectRatioMode.KeepAspectRatio)
+
     def wheelEvent(self, event):
         factor = 1.15 if event.angleDelta().y() > 0 else 1.0 / 1.15
-        self.scale(factor, factor)
+        self._zoom(factor)
         event.accept()
 
     def mousePressEvent(self, event):
@@ -340,6 +364,23 @@ class MainWindow(QMainWindow):
         self.image_list = QListWidget()
         self.image_list.currentRowChanged.connect(self._select_source_image)
         layout.addWidget(self.image_list)
+        view_controls = QHBoxLayout()
+        zoom_in_button = QPushButton("Zoom +")
+        zoom_in_button.setToolTip("Zoom in (mouse wheel also works)")
+        zoom_in_button.clicked.connect(self.image_view.zoom_in)
+        zoom_out_button = QPushButton("Zoom −")
+        zoom_out_button.setToolTip("Zoom out")
+        zoom_out_button.clicked.connect(self.image_view.zoom_out)
+        fit_button = QPushButton("Fit")
+        fit_button.setToolTip("Fit the full image in the viewer")
+        fit_button.clicked.connect(self.image_view.fit_image)
+        actual_size_button = QPushButton("1:1")
+        actual_size_button.setToolTip("Show image at native pixel scale")
+        actual_size_button.clicked.connect(self.image_view.actual_size)
+        for button in (zoom_in_button, zoom_out_button, fit_button, actual_size_button):
+            view_controls.addWidget(button)
+        layout.addLayout(view_controls)
+        layout.addWidget(QLabel("Pan: drag an empty image area. Zoom: mouse wheel or Zoom buttons."))
         controls = QHBoxLayout()
         controls.addWidget(QLabel("Image side"))
         self.side_selector = QComboBox()
@@ -405,9 +446,11 @@ class MainWindow(QMainWindow):
         ai_menu.addAction(etro_action)
         view_menu = self.menuBar().addMenu("&View")
         fit_action = QAction("Fit image", self)
-        fit_action.triggered.connect(lambda: self.image_view.fitInView(
-            self.image_view.scene.itemsBoundingRect(), Qt.AspectRatioMode.KeepAspectRatio))
+        fit_action.triggered.connect(self.image_view.fit_image)
         view_menu.addAction(fit_action)
+        actual_size_action = QAction("Actual size (1:1)", self)
+        actual_size_action.triggered.connect(self.image_view.actual_size)
+        view_menu.addAction(actual_size_action)
 
     def _log(self, message: str):
         self.status.append(message)
