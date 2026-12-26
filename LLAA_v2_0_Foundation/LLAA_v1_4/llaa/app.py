@@ -414,7 +414,7 @@ class MainWindow(QMainWindow):
             "mMPTA_deg": "87 ± 3°",
             "aLDFA_deg": "81 ± 2°",
             "aMPTA_deg": "87 ± 3°",
-            "JLCA_unsigned_deg": "0–1° medial convergence",
+            "JLCA_signed_deg": "0–1° medial convergence; positive medial / negative lateral",
             "MAD_signed_mm": "4 ± 2 mm medial to knee centre",
             "Mechanical_TFA_deviation_deg": "Near 0° deviation from straight alignment",
         }
