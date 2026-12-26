@@ -27,6 +27,11 @@ jobs:
         with:
           python-version: "3.14"
           cache: pip
+      - name: Install Linux Qt runtime libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libxkbcommon0
       - name: Install LLAA 3.0
         run: python -m pip install -e "./LLAA_v3_0[dev,stitching]"
       - name: Compile all application modules
