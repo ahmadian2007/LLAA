@@ -9,6 +9,12 @@ This branch is the v2.1 development line. The v2.0 baseline on `main` is unchang
 - Recorded AlignmentNet's multi-scale/multi-task and segmentation-assisted landmark-refinement concepts as references; did not add its legacy Detectron2/Tesseract stack or slope-based angle code to LLAA.
 - Added a staged integration plan and exact upstream revision references in `docs/OPEN_SOURCE_REUSE_ASSESSMENT.md`. No new runtime dependency or upstream source file was copied.
 
+## Calculation audit and first correction
+
+- Cross-checked LLAA's measurement definitions against AlignmentNet's 2024 paper and established radiographic alignment references. Corrected MAD to measure the perpendicular distance from the hip-to-ankle (Mikulicz) line to the **center of the proximal tibial joint line**, rather than to the tibial interspinous-groove landmark. The latter remains a distinct landmark used for the tibial mechanical axis. MAD now requires the actual tibial joint-line endpoints and valid physical calibration; it is no longer inferred from a femoral joint line.
+- Added bilateral regression tests proving that moving the interspinous-groove landmark does not change MAD, while moving the tibial joint-line center does. Updated the report and export notes to state the reference point.
+- This is a targeted correction, not a blanket adoption of AlignmentNet's calculations. HKA/TFA and JLCA sign conventions vary across published sources; LLAA's current signs remain explicitly labelled (+ varus / − valgus for mechanical deviation; + medial / − lateral for JLCA) pending selection of one documented reporting standard and comparison against reference cases.
+
 ## Implemented in this development pass
 
 - Added a visible **Stitch 2–3 exposures** action to the main toolbar.
