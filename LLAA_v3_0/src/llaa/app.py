@@ -326,7 +326,7 @@ class ImageView(QGraphicsView):
                         caption_lines.append(label)
                     if extra_caption:
                         caption_lines.append(extra_caption)
-                    text = QGraphicsSimpleTextItem("\\n".join(caption_lines))
+                    text = QGraphicsSimpleTextItem("\n".join(caption_lines))
                     add_readable_label(
                         text, label_x, label_y,
                         [(18, -24), (18, 12), (-210, -24), (-210, 12)],
