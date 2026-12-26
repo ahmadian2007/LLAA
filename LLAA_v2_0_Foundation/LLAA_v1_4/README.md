@@ -25,7 +25,7 @@ python main.py
 
 - Open one radiograph, or use **Stitch 2–3 exposures** to select exposures in proximal-to-distal order.
 - Stitching uses feature-based partial-affine registration with conservative limits. It refuses low-confidence or implausible registration rather than forcing alignment.
-- Before a proposed stitched image becomes active, the user must explicitly accept or reject it. Registration metrics are shown in the approval prompt.
+- Before a proposed stitched image becomes active, a review dialog displays each source exposure and the proposed panorama, registration metrics, and explicit accept/reject controls.
 - After image acceptance, select Edit landmarks, place/correct landmarks, then Finish / Lock before calculating and exporting measurements.
 - Export annotated PNG with a measurement footer, clean PNG, or editable DOCX report.
 
@@ -36,7 +36,7 @@ python main.py
 - Scale changes outside ±2%, rotations beyond 3°, low-confidence matches, and implausible overlap are rejected.
 - Feather blending affects the overlap; no local/non-rigid warping is performed.
 - DICOM PixelSpacing is carried forward only when all exposures have consistent spacing within 1%. Verify independently before physical measurements.
-- **The current approval prompt is not yet a full visual side-by-side overlap-review workspace and does not provide manual transform correction.** This remains a v2.1 development requirement.
+- **Manual transform correction is not yet available.** The visual review dialog permits inspection and rejection, but does not allow dragging exposures or adjusting transforms.
 - No representative clinical CR/DR stitching validation set is included. Synthetic tests do not establish clinical stitching accuracy.
 
 ## Measurement and export
