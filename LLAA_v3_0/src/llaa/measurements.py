@@ -49,7 +49,7 @@ def _mad(points, medial_unit):
     t=float(np.dot(center-hip,axis)/denom)
     return float(np.dot(hip+t*axis-center,medial_unit))
 
-def calculate_side(points, spacing=None, side="Right", pixel_preview=False):
+def calculate_side(points, spacing=None, side="Right", pixel_preview=False, calibration_verified=False):
     """Calculate angles from named landmarks. spacing is (row_mm, column_mm)."""
     required=("hip","femoral_knee","tibial_knee","ankle","femur_shaft_prox",
               "femur_shaft_dist","tibia_shaft_prox","tibia_shaft_dist",
@@ -95,14 +95,14 @@ def calculate_side(points, spacing=None, side="Right", pixel_preview=False):
     out["aTFA_lateral_deg"]=180.0-_acute_line_angle(fem_anat,tib_anat)
     out["aMFA_deg"]=abs(_signed_angle(fem_anat,fem_mech))
     out["MAD_signed"]=_mad(p,_unit(p["tp_med"]-p["tp_lat"]))
-    out["MAD_unit"]="mm" if corrected else "pixels"
+    out["MAD_unit"]="mm" if calibration_verified else ("unverified_spacing_units" if corrected else "pixels")
     df_center=(p["df_med"]+p["df_lat"])/2.0
     tp_center=(p["tp_med"]+p["tp_lat"])/2.0
     out["Femoral_mechanical_length"]=_length(p["hip"],p["femoral_knee"])
     out["Tibial_mechanical_length"]=_length(p["tibial_knee"],p["ankle"])
     out["Femoral_joint_to_joint_length"]=_length(p["hip"],df_center)
     out["Tibial_joint_to_joint_length"]=_length(tp_center,p["ankle"])
-    out["length_unit"]="mm" if corrected else "pixels"
+    out["length_unit"]="mm" if calibration_verified else ("unverified_spacing_units" if corrected else "pixels")
     out["conventions"]={"Mechanical_TFA_deviation":"positive varus; negative valgus",
         "JLCA_signed":"positive medial convergence; negative lateral convergence",
         "MAD_signed":"positive medial; negative lateral","laterality":str(side)}
