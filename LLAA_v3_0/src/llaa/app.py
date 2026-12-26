@@ -12,9 +12,9 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QAction, QImage, QPixmap, QPen, QBrush, QPainterPath
+from PySide6.QtGui import QAction, QImage, QPixmap, QPen, QBrush, QPainterPath, QFont
 from PySide6.QtWidgets import (
-    QApplication, QFileDialog, QGraphicsPixmapItem, QGraphicsScene,
+    QApplication, QFileDialog, QGraphicsPixmapItem, QGraphicsScene, QGraphicsItem,
     QGraphicsView, QMainWindow, QMessageBox, QSplitter, QTextEdit,
     QVBoxLayout, QHBoxLayout, QWidget, QLabel, QCheckBox, QComboBox, QPushButton,
     QGraphicsEllipseItem, QGraphicsRectItem, QGraphicsSimpleTextItem, QGraphicsLineItem, QGraphicsPathItem, QListWidget, QListWidgetItem,
@@ -32,6 +32,7 @@ class ImageView(QGraphicsView):
     pointClicked = Signal(float, float)
     pointDragged = Signal(str, float, float)
     dragFinished = Signal(str)
+    pairDrawn = Signal(float, float, float, float)
 
     def __init__(self):
         super().__init__()
@@ -41,6 +42,9 @@ class ImageView(QGraphicsView):
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
         self._press_position = None
         self._drag_key = None
+        self.pair_placement_enabled = False
+        self._pair_start = None
+        self._pair_dragging = False
 
     def _zoom(self, factor: float):
         current = abs(self.transform().m11())
@@ -78,10 +82,18 @@ class ImageView(QGraphicsView):
             if isinstance(key, str) and key:
                 self._drag_key = key
                 return
+            if self.pair_placement_enabled:
+                self._pair_start = self.mapToScene(event.position().toPoint())
+                self._pair_dragging = True
+                event.accept()
+                return
             self._press_position = event.position().toPoint()
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event):
+        if self._pair_dragging:
+            event.accept()
+            return
         if self._drag_key is not None:
             point = self.mapToScene(event.position().toPoint())
             self.pointDragged.emit(self._drag_key, float(point.x()), float(point.y()))
@@ -89,6 +101,15 @@ class ImageView(QGraphicsView):
         super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self._pair_dragging:
+            end = self.mapToScene(event.position().toPoint())
+            start = self._pair_start
+            self._pair_start = None
+            self._pair_dragging = False
+            if start is not None and (event.position().toPoint() - self.mapFromScene(start)).manhattanLength() > 5:
+                self.pairDrawn.emit(float(start.x()), float(start.y()), float(end.x()), float(end.y()))
+            event.accept()
+            return
         if event.button() == Qt.MouseButton.LeftButton and self._drag_key is not None:
             key = self._drag_key
             self._drag_key = None
@@ -125,6 +146,33 @@ class ImageView(QGraphicsView):
                     rect.setPen(QPen(Qt.GlobalColor.cyan, 2))
                     self.scene.addItem(rect)
         if landmarks:
+            label_rects = []
+
+            def add_readable_label(text_item, anchor_x, anchor_y, offsets, color):
+                text_item.setBrush(QBrush(color))
+                font = QFont()
+                font.setBold(True)
+                font.setPointSize(12)
+                text_item.setFont(font)
+                text_item.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
+                candidates = list(offsets) + [
+                    (18, -42), (18, 30), (-130, -42), (-130, 30),
+                    (38, -8), (-155, -8), (-65, -55), (-65, 45),
+                ]
+                chosen = None
+                for dx, dy in candidates:
+                    text_item.setPos(anchor_x + dx, anchor_y + dy)
+                    rect = text_item.sceneBoundingRect().adjusted(-4, -3, 4, 3)
+                    if not any(rect.intersects(old) for old in label_rects):
+                        chosen = rect
+                        break
+                if chosen is None:
+                    text_item.setPos(anchor_x + candidates[0][0], anchor_y + candidates[0][1])
+                    chosen = text_item.sceneBoundingRect().adjusted(-4, -3, 4, 3)
+                label_rects.append(chosen)
+                text_item.setZValue(80)
+                self.scene.addItem(text_item)
+
             by_side = {}
             for landmark in landmarks:
                 name = landmark.key.split(".", 1)[-1]
@@ -160,11 +208,10 @@ class ImageView(QGraphicsView):
                     tip = (center[0] + radius * math.cos(mid), center[1] + radius * math.sin(mid))
                     caption = f"{label} {value:.1f}°" if value is not None else label
                     text = QGraphicsSimpleTextItem(caption)
-                    text.setBrush(QBrush(color))
                     label_x = center[0] + (radius + 24) * math.cos(mid)
                     label_y = center[1] + (radius + 24) * math.sin(mid)
-                    text.setPos(label_x, label_y)
-                    self.scene.addItem(text)
+                    add_readable_label(text, label_x, label_y,
+                                       [(14, -18), (14, 8), (-95, -18), (-95, 8)], color)
                     leader = QPainterPath()
                     leader.moveTo(label_x, label_y)
                     leader.lineTo(*tip)
@@ -318,9 +365,9 @@ class ImageView(QGraphicsView):
                     "dt_med": (-78, -27), "dt_lat": (14, -27), "talar_dome_center": (14, 13),
                 }
                 dx, dy = offsets.get(name, (13, 10))
-                label.setPos(px + dx, py + dy)
-                label.setZValue(40)
-                self.scene.addItem(label)
+                add_readable_label(label, px, py,
+                                   [(dx, dy), (dx, -dy), (-dx - 65, dy), (-dx - 65, -dy)],
+                                   marker_color)
         if had_image and old_center is not None:
             self.setTransform(old_transform)
             self.centerOn(old_center)
@@ -348,6 +395,7 @@ class MainWindow(QMainWindow):
         self.image_view.pointClicked.connect(self._on_canvas_click)
         self.image_view.pointDragged.connect(self._on_handle_dragged)
         self.image_view.dragFinished.connect(self._on_handle_drag_finished)
+        self.image_view.pairDrawn.connect(self._on_pair_drawn)
         self.hip_radii: dict[str, float] = {}
         self.locked_views: set[str] = set()
         self.annotation_history = []
@@ -402,6 +450,28 @@ class MainWindow(QMainWindow):
         self.landmark_selector.setMaximumHeight(210)
         self.landmark_selector.setToolTip("Choose the landmark that the next image click will place.")
         layout.addWidget(self.landmark_selector)
+        layout.addWidget(QLabel("Paired structures — click and drag"))
+        self.pair_selector = QComboBox()
+        self.pair_definitions = {
+            "Femoral shaft axis — proximal to distal": ("femur_shaft_prox", "femur_shaft_dist"),
+            "Tibial shaft axis — proximal to distal": ("tibia_shaft_prox", "tibia_shaft_dist"),
+            "Distal femoral joint line — medial to lateral": ("df_med", "df_lat"),
+            "Proximal tibial joint line — medial to lateral": ("tp_med", "tp_lat"),
+            "Distal tibial plafond — medial to lateral": ("dt_med", "dt_lat"),
+        }
+        for label, pair in self.pair_definitions.items():
+            self.pair_selector.addItem(label, pair)
+        self.pair_mode = QCheckBox("Draw selected pair with one drag")
+        self.pair_mode.setToolTip("Drag from the first named endpoint to the second. Both landmarks are created together and remain independently draggable.")
+        self.pair_mode.toggled.connect(self._set_pair_placement_mode)
+        layout.addWidget(self.pair_selector)
+        layout.addWidget(self.pair_mode)
+        self.dependency_hint = QLabel(
+            "Suggested order: femoral head centre → femoral/tibial knee centres → "
+            "shaft axes → joint-line pairs → ankle/talar references. The hip circle follows the hip centre."
+        )
+        self.dependency_hint.setWordWrap(True)
+        layout.addWidget(self.dependency_hint)
         self.annotation_mode = QCheckBox("Manual landmark placement (click image)")
         layout.addWidget(self.annotation_mode)
         edit_controls = QHBoxLayout()
@@ -423,6 +493,9 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.measure_button)
         self.measurement_summary = QLabel("Place the required landmarks to calculate alignment angles.")
         self.measurement_summary.setWordWrap(True)
+        self.measurement_summary.setMinimumHeight(110)
+        self.measurement_summary.setMaximumHeight(190)
+        self.measurement_summary.setStyleSheet("QLabel { background: #202832; color: #f2f5f8; border: 1px solid #526170; border-radius: 5px; padding: 8px; font-size: 11pt; }")
         layout.addWidget(self.measurement_summary)
         layout.addWidget(self.status)
         splitter.addWidget(panel)
@@ -753,21 +826,18 @@ class MainWindow(QMainWindow):
         self._drag_original = None
         self._log(f"Adjusted annotation handle {key}.")
 
-    def _on_canvas_click(self, x: float, y: float):
-        if not self.annotation_mode.isChecked() or self.current_view_pixels is None:
-            return
-        if self.current_view_id in self.locked_views:
-            self._log("Annotations are locked. Select Edit annotations first.")
+    def _set_pair_placement_mode(self, enabled: bool):
+        self.image_view.pair_placement_enabled = bool(enabled)
+        self.landmark_selector.setEnabled(not enabled)
+        self.pair_selector.setEnabled(enabled)
+        self._log("Paired drag placement enabled." if enabled else "Single-landmark click placement enabled.")
+
+    def _place_landmark_at(self, side: str, landmark_name: str, x: float, y: float):
+        if self.current_view_pixels is None or self.current_view_id is None:
             return
         height, width = self.current_view_pixels.shape
         if not (0 <= x < width and 0 <= y < height):
             return
-        side = self.side_selector.currentData()
-        selected_landmark = self.landmark_selector.currentItem()
-        if selected_landmark is None:
-            self._log("Select a landmark before clicking the image.")
-            return
-        landmark_name = selected_landmark.text()
         key = f"{side}.{landmark_name}"
         frame = CoordinateFrame.MOSAIC if self.current_view_source is None else CoordinateFrame.PIXEL
         value_x, value_y = float(x), float(y)
@@ -782,19 +852,53 @@ class MainWindow(QMainWindow):
                     notes += " Coordinates stored in calibrated local image-plane millimetres."
                 except ValueError as exc:
                     notes += f" Calibration conversion blocked: {exc}"
-        previous = self.manual_landmarks.get(self.current_view_id or "", {}).get(key)
-        self.annotation_history.append((self.current_view_id or "", key, previous))
-        point = Landmark(
+        previous = self.manual_landmarks.setdefault(self.current_view_id, {}).get(key)
+        self.annotation_history.append((self.current_view_id, key, deepcopy(previous)))
+        self.manual_landmarks[self.current_view_id][key] = Landmark(
             key, value_x, value_y, frame, ReviewStatus.ACCEPTED,
             source="manual", notes=notes, pixel_coordinates=(float(x), float(y)),
         )
-        self.manual_landmarks.setdefault(self.current_view_id or "", {})[key] = point
         if landmark_name == "hip":
             self.hip_radii.setdefault(f"{self.current_view_id}.{side}", 30.0)
+        self._log(f"Placed {key} at pixel ({x:.1f}, {y:.1f}).")
+
+    def _on_pair_drawn(self, x1: float, y1: float, x2: float, y2: float):
+        if not self.annotation_mode.isChecked() or self.current_view_pixels is None:
+            return
+        if self.current_view_id in self.locked_views:
+            self._log("Annotations are locked. Select Edit annotations first.")
+            return
+        pair = self.pair_selector.currentData()
+        if not pair:
+            return
+        side = self.side_selector.currentData()
+        first, second = pair
+        h, w = self.current_view_pixels.shape
+        if not (0 <= x1 < w and 0 <= y1 < h and 0 <= x2 < w and 0 <= y2 < h):
+            self._log("Both pair endpoints must be inside the radiograph.")
+            return
+        if math.hypot(x2 - x1, y2 - y1) < 8:
+            self._log("The paired landmarks are too close; drag farther to define the structure.")
+            return
+        self._place_landmark_at(side, first, x1, y1)
+        self._place_landmark_at(side, second, x2, y2)
         self._show_current_view()
         self._refresh_live_measurements()
-        self._log(f"Placed {key} at pixel ({x:.1f}, {y:.1f}); coordinate frame={frame.value}.")
+        self._log(f"Created {first} → {second}; endpoints can now be adjusted independently.")
 
+    def _on_canvas_click(self, x: float, y: float):
+        if not self.annotation_mode.isChecked() or self.current_view_pixels is None:
+            return
+        if self.current_view_id in self.locked_views:
+            self._log("Annotations are locked. Select Edit annotations first.")
+            return
+        selected = self.landmark_selector.currentItem()
+        if selected is None:
+            self._log("Select a landmark before clicking the image.")
+            return
+        self._place_landmark_at(self.side_selector.currentData(), selected.text(), x, y)
+        self._show_current_view()
+        self._refresh_live_measurements()
     def _refresh_live_measurements(self):
         if self.current_view_source is None or self.current_view_id is None:
             self.measurement_summary.setText("Mosaic measurements are blocked until physical geometry is validated.")
