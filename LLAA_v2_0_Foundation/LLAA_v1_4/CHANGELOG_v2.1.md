@@ -10,6 +10,7 @@ This branch is the v2.1 development line. The v2.0 baseline on `main` is unchang
 - Identified the MSK-Rad whole-leg repository's current location (`infinite-imaging/whole-leg-radiographs`) and GPL-3.0 license at the cited `v0.1.0` tag; use its paper methodology as a reference rather than copying its source into LLAA.
 - Classified ETRO-MIT Lnd-Sgm/SGR as isolated research benchmarks only because the code and pretrained weights have different licenses and the weights are explicitly research-only/not clinically validated. Pittsburgh CPAK is a training/review workflow reference; no inference checkpoint is committed and its hosted inference architecture is not suitable for LLAA's offline workflow.
 - Flagged a calibration/geometry gap: LLAA must distinguish Pixel Spacing from Imager Pixel Spacing and preserve Image Position/Orientation and calibration metadata before reporting millimetres or placing exposures in a common frame.
+- Verified the initial ETRO segmentation/ROI checkpoint inventory from Hugging Face and recorded four SHA-256 hashes in the integration blueprint. These files remain research-only CC BY-NC-SA 4.0 artifacts; no weights were downloaded or added to LLAA.
 - No application source code, model weights, or runtime dependencies were changed or added in this audit commit.
 
 ## Open-source reuse assessment
