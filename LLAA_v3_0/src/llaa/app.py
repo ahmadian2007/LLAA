@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
     QApplication, QFileDialog, QGraphicsPixmapItem, QGraphicsScene,
     QGraphicsView, QMainWindow, QMessageBox, QSplitter, QTextEdit,
     QVBoxLayout, QHBoxLayout, QWidget, QLabel, QCheckBox, QComboBox, QPushButton,
-    QGraphicsEllipseItem, QGraphicsRectItem, QGraphicsSimpleTextItem,
+    QGraphicsEllipseItem, QGraphicsRectItem, QGraphicsSimpleTextItem, QListWidget, QListWidgetItem,
 )
 
 from llaa.dicom_io import load_image
@@ -109,6 +109,10 @@ class MainWindow(QMainWindow):
         panel = QWidget()
         layout = QVBoxLayout(panel)
         layout.addWidget(QLabel("Study workflow"))
+        layout.addWidget(QLabel("Imported exposures — select one to inspect"))
+        self.image_list = QListWidget()
+        self.image_list.currentRowChanged.connect(self._select_source_image)
+        layout.addWidget(self.image_list)
         controls = QHBoxLayout()
         controls.addWidget(QLabel("Image side"))
         self.side_selector = QComboBox()
@@ -181,26 +185,81 @@ class MainWindow(QMainWindow):
             except Exception as exc:
                 self._log(f"FAILED {Path(path).name}: {exc}")
         self.images = loaded
+        self.image_list.blockSignals(True)
+        self.image_list.clear()
+        for index, image in enumerate(loaded, start=1):
+            item = QListWidgetItem(f"{index}. {image.path.name}  ({image.geometry.columns} × {image.geometry.rows})")
+            item.setData(Qt.ItemDataRole.UserRole, image.source_id)
+            self.image_list.addItem(item)
+        self.image_list.blockSignals(False)
         self.mosaic = None
         self.stitch_result = None
         self.manual_landmarks.clear()
         self.ai_suggestions = []
         self.current_rois = None
         if loaded:
+            self.image_list.setCurrentRow(0)
             self.current_view_id = loaded[0].source_id
             self.current_view_source = loaded[0]
             self.current_view_pixels = loaded[0].pixels
             self.current_view_metadata = loaded[0].metadata
             self._show_current_view()
 
+    def _select_source_image(self, row: int):
+        if row < 0 or row >= len(self.images):
+            return
+        image = self.images[row]
+        self.current_view_id = image.source_id
+        self.current_view_source = image
+        self.current_view_pixels = image.pixels
+        self.current_view_metadata = image.metadata
+        self.current_rois = None
+        self.ai_suggestions = []
+        self._show_current_view()
+        self._log(f"Viewing exposure {row + 1}/{len(self.images)}: {image.path.name}")
+
     def run_stitch(self):
         if len(self.images) < 2:
             QMessageBox.information(self, "Stitching", "Load at least two exposures in acquisition order.")
             return
+        # Never leave a previous mosaic visible after a new failed attempt.
+        self.mosaic = None
+        self.stitch_result = None
         try:
             result = stitch_sequence(self.images)
-            self.mosaic = result.pixels
             self.stitch_result = result
+            expected_ids = [image.source_id for image in self.images]
+            returned_ids = [transform.source_id for transform in result.transforms]
+            pair_count = len(result.diagnostics.get("pair_diagnostics", []))
+            complete = (
+                result.accepted
+                and returned_ids == expected_ids
+                and pair_count == len(self.images) - 1
+            )
+            self._log(
+                f"Stitch attempt: requested_sources={len(self.images)}; "
+                f"transformed_sources={len(returned_ids)}; completed_pairs={pair_count}; "
+                f"accepted={result.accepted}; diagnostics={result.diagnostics}"
+            )
+            for transform in result.transforms:
+                self._log(f"{transform.source_id}: {transform.method}; accepted={transform.accepted}; matrix={transform.matrix_source_to_mosaic}")
+            if not complete:
+                self.current_view_id = self.images[0].source_id
+                self.current_view_source = self.images[0]
+                self.current_view_pixels = self.images[0].pixels
+                self.current_view_metadata = self.images[0].metadata
+                self._show_current_view()
+                message = (
+                    "Stitching was NOT completed. At least one exposure pair failed, "
+                    "or not every imported exposure was included. No mosaic has been accepted. "
+                    f"Imported: {len(self.images)}; transformed: {len(returned_ids)}; "
+                    f"completed pairs: {pair_count}."
+                )
+                self._log("STITCH INCOMPLETE — no mosaic published.")
+                QMessageBox.warning(self, "Stitching incomplete", message)
+                return
+
+            self.mosaic = result.pixels
             self.current_view_id = "mosaic"
             self.current_view_source = None
             self.current_view_pixels = result.pixels
@@ -208,15 +267,15 @@ class MainWindow(QMainWindow):
             self.current_rois = None
             self.ai_suggestions = []
             self._show_current_view()
-            self._log(f"Stitch accepted={result.accepted}; source_count={len(self.images)}; diagnostics={result.diagnostics}")
-            for transform in result.transforms:
-                self._log(f"{transform.source_id}: {transform.method}; matrix={transform.matrix_source_to_mosaic}")
-            self._log("IMPORTANT: registration acceptance is not measurement-geometry validation; this prototype does not authorize clinical measurements on the mosaic.")
-            if not result.accepted:
-                QMessageBox.warning(self, "Review required", "Registration did not meet acceptance thresholds. The mosaic is displayed for inspection only; do not measure from it.")
-            else:
-                QMessageBox.information(self, "Registration completed", "The registration passed prototype quality thresholds. Physical measurement geometry is still unverified; do not use this mosaic for clinical measurements.")
+            self._log("All exposures were included in the prototype mosaic. Measurement geometry remains unverified.")
+            QMessageBox.information(
+                self, "Stitching completed",
+                f"All {len(self.images)} exposures were registered in the prototype mosaic. "
+                "Physical measurement geometry is still unverified; do not use this mosaic for clinical measurements."
+            )
         except Exception as exc:
+            self.mosaic = None
+            self.stitch_result = None
             QMessageBox.critical(self, "Stitching failed", str(exc))
             self._log(f"STITCH FAILED: {exc}")
 
