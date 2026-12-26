@@ -2,6 +2,10 @@
 
 Windows research prototype for full-length standing AP lower-limb alignment analysis. This is a development branch based on the v2.0 foundation, not a validated medical device.
 
+## Technology audit
+
+The open-source technology survey, pinned repository revisions, license decisions, DICOM geometry/calibration policy, landmark compatibility analysis and proposed integration sequence are documented in [docs/TECHNOLOGY_AUDIT_AND_INTEGRATION_BLUEPRINT.md](docs/TECHNOLOGY_AUDIT_AND_INTEGRATION_BLUEPRINT.md). No third-party model weights or new runtime dependencies have been added as part of that audit.
+
 ## Windows startup
 
 1. Install **Python 3.14 (64-bit)** and ensure the Python launcher (`py`) can locate it.
@@ -35,7 +39,7 @@ python main.py
 - Estimated translation, rotation, scale, overlap and registration confidence are calculated.
 - Scale changes outside ±2%, rotations beyond 3°, low-confidence matches, and implausible overlap are rejected.
 - Feather blending affects the overlap; no local/non-rigid warping is performed.
-- DICOM PixelSpacing is carried forward only when all exposures have consistent spacing within 1%. Verify independently before physical measurements.
+- DICOM PixelSpacing is carried forward only when all exposures have consistent spacing within 1%. This consistency check does **not** establish patient-space calibration. Review Pixel Spacing against Imager Pixel Spacing and calibration metadata before reporting millimetres.
 - **Manual transform correction is not yet available.** The visual review dialog permits inspection and rejection, but does not allow dragging exposures or adjusting transforms.
 - No representative clinical CR/DR stitching validation set is included. Synthetic tests do not establish clinical stitching accuracy.
 
@@ -76,4 +80,4 @@ Two complementary external approaches have now been assessed:
 - [Automated-X-ray-Stitching](https://github.com/shivamd2502/Automated-X-ray-Stitching): SIFT/FLANN + RANSAC and a ground-truth benchmark. Its repository has no declared license, so no source code is copied.
 - [biomedia-mira/stitching](https://github.com/biomedia-mira/stitching): Apache-2.0 physical-coordinate multi-station resampling. Its geometry/provenance design is a stronger foundation when DICOM origin, orientation and spacing are trustworthy.
 
-The intended LLAA architecture is physical-coordinate placement first, constrained feature registration as a guarded fallback, and SIFT/FLANN as a research comparator. These backends are not yet integrated into the runtime; see the detailed assessment for compatibility and validation gates.
+The intended LLAA architecture is validated DICOM geometry placement when a compatible common acquisition frame is established, constrained feature registration as a guarded fallback, and SIFT/FLANN as a research comparator. Image Position/Orientation and Frame of Reference metadata must not be assumed to prove that sequential projection exposures can be placed without geometric distortion. These backends are not yet integrated into the runtime; see the detailed assessment for compatibility and validation gates.
