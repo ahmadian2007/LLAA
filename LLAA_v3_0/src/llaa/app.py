@@ -152,8 +152,12 @@ class MainWindow(QMainWindow):
             self._log(f"STITCH FAILED: {exc}")
 
     def run_etro_research(self):
-        if not self.images:
-            QMessageBox.information(self, "ETRO research model", "Load a full-length radiograph first.")
+        if len(self.images) != 1:
+            QMessageBox.information(
+                self, "ETRO research model",
+                "The current ETRO pipeline expects exactly one full-length radiograph. "
+                "Do not run it on a multi-exposure set or an LLAA stitched mosaic.",
+            )
             return
         answer = QMessageBox.warning(
             self,
