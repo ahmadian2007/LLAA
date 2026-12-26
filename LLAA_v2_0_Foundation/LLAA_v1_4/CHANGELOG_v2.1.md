@@ -2,6 +2,16 @@
 
 This branch is the v2.1 development line. The v2.0 baseline on `main` is unchanged.
 
+## Technology audit and integration blueprint
+
+- Verified the `v2.1-development` baseline at `14117e9c29535ed552bf69db24a68643589e7498`; `main` remained unchanged. The baseline CI run passed the current geometry/annotation tests on Windows and Ubuntu with Python 3.14.
+- Added `docs/TECHNOLOGY_AUDIT_AND_INTEGRATION_BLUEPRINT.md`, documenting the code inventory, upstream revisions/licenses, component decisions, DICOM geometry/calibration policy, landmark compatibility, proposed architecture, and validation sequence.
+- Recommended SimpleITK as the core physical-geometry/resampling/registration dependency, subject to a Windows/Python 3.14 installation test. Biomedia stitching is retained as a design reference, not a direct C++ dependency.
+- Identified the MSK-Rad whole-leg repository's current location (`infinite-imaging/whole-leg-radiographs`) and GPL-3.0 license at the cited `v0.1.0` tag; use its paper methodology as a reference rather than copying its source into LLAA.
+- Classified ETRO-MIT Lnd-Sgm/SGR as isolated research benchmarks only because the code and pretrained weights have different licenses and the weights are explicitly research-only/not clinically validated. Pittsburgh CPAK is a training/review workflow reference; no inference checkpoint is committed and its hosted inference architecture is not suitable for LLAA's offline workflow.
+- Flagged a calibration/geometry gap: LLAA must distinguish Pixel Spacing from Imager Pixel Spacing and preserve Image Position/Orientation and calibration metadata before reporting millimetres or placing exposures in a common frame.
+- No application source code, model weights, or runtime dependencies were changed or added in this audit commit.
+
 ## Open-source reuse assessment
 
 - Evaluated ETRO-MIT/LowerLimbMalalignment-SGR and NikonPic/AlignmentNet against LLAA's offline Windows/Python 3.14 architecture, anatomical landmark schema, calibration requirements, licensing, model availability, and clinical-safety constraints.
