@@ -203,3 +203,81 @@ Therefore:
 ### Integration gate
 
 Before adding checkpoint files to the repository or release package, fetch the exact Hugging Face repository tree and individual artifacts, record pinned revision and SHA-256, confirm all required model files exist, reproduce the reference preprocessing, and demonstrate crop-to-original coordinate round-trip tests. Do not infer the availability of checkpoint files from a model-card description alone.
+
+
+## 4. Radiograph stitching resources
+
+Two additional repositories were inspected on 2026-12-26. They address complementary stitching scenarios and should inform separate registration backends rather than be forced into one algorithm.
+
+### 4.1 Automated-X-ray-Stitching
+
+Repository: [shivamd2502/Automated-X-ray-Stitching](https://github.com/shivamd2502/Automated-X-ray-Stitching)  
+Inspected revision: `418a7b153e06219bbccd25cef3fd4ba49062c8db`  
+Repository reports no declared license.
+
+**Useful methods and assets**
+- SIFT feature detection, FLANN nearest-neighbour matching and Lowe ratio filtering.
+- RANSAC homography estimation, expanded-canvas projection and overlap feather blending.
+- Match/inlier diagnostics, per-stage visualizations and explicit rejection of implausibly large projected canvases.
+- Ground-truth split-and-restitch tests in both input orders, including controlled exposure changes.
+- SSIM, VIF, UIQI, coverage and runtime benchmarking; tests include a real sample pair and synthetic split/reconstruction.
+
+**Important limitations**
+- Its benchmark authors explicitly describe the split benchmark as controlled/easy: pixel-exact crops without perspective change, small web images, and a dataset containing both X-rays and MRI. Its reported scores are not clinical validation and should not be treated as expected LLAA performance.
+- A projective homography can introduce spatially varying scale/shear and distort anatomy. It is not automatically suitable for a measurement-preserving radiograph mosaic.
+- Histogram equalization is appropriate for feature matching only; source intensities should remain unchanged for final image composition.
+- Feather blending can hide a seam but cannot prove anatomical continuity or geometric correctness.
+- The repository has no declared license. Do not copy its source code or redistribute its assets until the author supplies a license or written permission. The underlying published methods may be independently implemented, with attribution to the paper/repository, subject to legal review.
+
+**LLAA decision**
+- Independently implement SIFT/FLANN matching as an optional research comparator, not as the default clinical registration method.
+- Restrict any projective model to an isolated experimental path with explicit distortion diagnostics; do not silently feed its output to clinical measurement.
+- Reuse the evaluation concepts (both input orders, known-transform synthetic tests, stage visualizations and ground-truth metrics) through LLAA-owned code and test fixtures.
+- Do not use the upstream sample images as patient data or infer clinical performance from its benchmark.
+
+### 4.2 biomedia-mira/stitching
+
+Repository: [biomedia-mira/stitching](https://github.com/biomedia-mira/stitching)  
+Default branch: `master`; inspected source snapshot on 2026-12-26.  
+License: Apache License 2.0.
+
+**Useful methods and assets**
+- Represents images with physical origin, voxel/pixel spacing and image-to-world/world-to-image direction transforms.
+- Computes image extents in physical/world coordinates, builds a common output domain and resamples each station into that domain.
+- Tracks valid-pixel masks/counts and supports either first-valid-sample placement or averaging where stations overlap.
+- Uses ITK image IO, including DICOM series support, and includes explicit image/world coordinate conversion and resampling primitives.
+- Its README cites Lavdas et al., *Machine learning in whole-body MRI: experiences and challenges from an applied study using multicentre data* (Clinical Radiology, 2019).
+
+**Important limitations**
+- This is a C++ command-line tool for multi-station whole-body scans, not a ready-made 2D long-leg radiograph application.
+- Its build depends on ITK, Eigen and Boost, with README instructions centered on older ITK/Boost versions. Directly importing the whole C++ stack would add substantial Windows/Python 3.14 packaging burden.
+- The main stitching implementation constructs its station layout along the z-axis and assumes the images' physical metadata describe a compatible common world frame. That assumption must be checked for each DICOM acquisition type and vendor.
+- It does not supply a clinical long-leg radiograph validation dataset or radiologist-reviewed alignment reference.
+- Its physical-coordinate resampling is more relevant to LLAA's geometry requirements than pixel-only panorama construction, but the code must not be used as evidence that any particular acquisition's DICOM geometry is correct.
+
+**LLAA decision**
+- Adopt the physical-image model as the preferred architecture when trustworthy DICOM ImagePositionPatient, ImageOrientationPatient and PixelSpacing are available and mutually consistent.
+- Build an LLAA-native Python/SimpleITK physical-placement backend with explicit geometry validation, source-to-output transforms, valid masks and provenance. Do not add the complete legacy C++/ITK/Boost application as a mandatory dependency.
+- Preserve the original image intensity data; use nearest-neighbour interpolation for masks/labels and a documented intensity interpolation for images.
+- If physical geometry is missing or inconsistent, do not invent station offsets. Offer feature-based registration only as a separately identified fallback/research proposal, with calibration withheld until independently verified.
+- Apache-2.0 code may be adapted if needed, retaining copyright/license notices and marking modifications.
+
+### 4.3 Unified LLAA stitching architecture
+
+The repositories motivate a multi-backend design behind one stable interface:
+
+1. **Physical-coordinate placement (preferred when DICOM geometry is trustworthy):** derive placement from DICOM origin, orientation and spacing; validate common frame, orientation, spacing and projected overlap; resample into a common output grid.
+2. **Constrained feature registration (current LLAA conservative path):** ORB + partial affine with strict scale/rotation/inlier/overlap guards; retain as a fallback proposal, not proof of correct physical geometry.
+3. **SIFT/FLANN research comparator:** independently implemented matching and RANSAC diagnostics for difficult or low-texture comparisons. Projective homography remains research-only until distortion and measurement error are bounded on radiologist-adjudicated cases.
+4. **Radiologist review:** display all source exposures, overlap masks, transform diagnostics and provenance; require explicit acceptance. A visual acceptance step does not validate geometry.
+5. **Geometry/provenance record:** retain each source image's original metadata, transform into mosaic coordinates, interpolation, overlap/blending policy, calibration status, and warnings. Any landmark placed on the mosaic must be traceable back to source coordinates.
+
+**Critical acceptance criteria**
+- Never use alpha blending or local warping to conceal a geometric mismatch.
+- Never infer missing DICOM origin/spacing from image appearance or assume equal spacing solely because two PixelSpacing values match.
+- Keep registration and blending separate: the transform is the geometry; blending is display composition.
+- Test transform round trips (source pixel → physical → mosaic pixel → source pixel), anisotropic spacing, rotated/flipped direction cosines, unequal image sizes, both input orders, partial overlap, no overlap, exposure changes and deliberately inconsistent metadata.
+- Measure landmark and downstream angle displacement before/after stitching against a radiologist-reviewed reference. SSIM/UIQI alone are insufficient.
+- Preserve the unmodified source exposures and make the stitched image's derived status unmistakable in the UI and export.
+
+These are integration decisions and implementation gates, not a claim that the new backends are already implemented or clinically validated.
