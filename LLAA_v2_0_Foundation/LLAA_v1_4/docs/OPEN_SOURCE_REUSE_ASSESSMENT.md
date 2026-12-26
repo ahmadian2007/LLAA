@@ -53,6 +53,7 @@ Therefore SGR can propose a subset of LLAA landmarks, but cannot currently popul
 ### Licensing and clinical-use gate
 
 - The repository's Python source is Apache License 2.0. If source is copied or modified, retain required copyright/license notices and document modifications.
+- The upstream README explicitly says active maintenance is not guaranteed. Pin any future integration to a reviewed commit and maintain an LLAA-owned compatibility/test layer.
 - The model card identifies the published `.pth` weights as **CC BY-NC-SA 4.0**. This is non-commercial and share-alike; it is not an appropriate default asset for a potentially commercial or distributable clinical application.
 - Although the model card and download script describe pretrained weights, the publicly inspected Hugging Face repository file listing did not expose the referenced `.pth` files in its visible tree. Confirm that the artifacts are actually downloadable, complete, and checksum-verifiable before planning an evaluation.
 - The model card explicitly says the weights are for research only and must not be used for diagnostic or medical decision-making. It also says the models have not been clinically validated.
