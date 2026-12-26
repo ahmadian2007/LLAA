@@ -17,10 +17,11 @@ LLAA 3.0 is a clean, offline-first rewrite for full-length standing AP lower-lim
 This is the initial v3.0 integrated foundation. It includes:
 - DICOM and common raster image import;
 - DICOM metadata/calibration records and image-plane coordinate mapping;
-- constrained feature-based two-image stitching with transform diagnostics and overlap mask;
-- core LLAA landmark schema and signed HKA/MAD calculation primitives;
-- an optional local model-provider interface (no third-party weights bundled);
-- a desktop GUI for loading, viewing and stitching images.
+- constrained feature-based two-or-more exposure sequential stitching with source-to-mosaic transforms, overlap masks and quality diagnostics;
+- click-to-place manual landmarks with source-pixel retention, calibration-aware local coordinates and JSON annotation export;
+- preliminary MAD and unsigned HKA included-angle preview, blocked on mosaics and unverified calibration;
+- optional offline ETRO ROI detection and region-specific U-Net landmark suggestions, with strict research-only acknowledgement and hash-verified user-supplied weights (no third-party weights bundled);
+- a desktop GUI for loading, viewing, stitching, manual annotation, research inference and preliminary measurement preview.
 
 It is a development prototype, not a clinically validated medical device. Stitching and measurement outputs require radiologist review and independent clinical validation.
 
