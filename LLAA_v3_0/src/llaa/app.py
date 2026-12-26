@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, Signal, QRectF
 from PySide6.QtGui import QAction, QImage, QPixmap, QPen, QBrush, QPainterPath, QPainterPathStroker, QFont, QColor
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QGraphicsPixmapItem, QGraphicsScene, QGraphicsItem,
@@ -333,8 +333,9 @@ class ImageView(QGraphicsView):
                             chosen_path, chosen_stroke, chosen_radius = candidate, stroke, radius
                             break
                     if chosen_path is None:
-                        chosen_path, chosen_stroke = candidate, stroke
-                        chosen_radius = radius
+                        # Do not draw an arc in a position that collides with an
+                        # existing label/arc or leaves the image bounds.
+                        return
                     arc = QGraphicsPathItem(chosen_path)
                     arc_pen = QPen(color, 5)
                     arc_pen.setCosmetic(True)
