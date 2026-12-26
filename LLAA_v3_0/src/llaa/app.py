@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
     QApplication, QFileDialog, QGraphicsPixmapItem, QGraphicsScene,
     QGraphicsView, QMainWindow, QMessageBox, QSplitter, QTextEdit,
     QVBoxLayout, QHBoxLayout, QWidget, QLabel, QCheckBox, QComboBox, QPushButton,
-    QGraphicsEllipseItem, QGraphicsRectItem, QGraphicsSimpleTextItem, QListWidget, QListWidgetItem,
+    QGraphicsEllipseItem, QGraphicsRectItem, QGraphicsSimpleTextItem, QGraphicsLineItem, QListWidget, QListWidgetItem,
 )
 
 from llaa.dicom_io import load_image
@@ -69,16 +69,42 @@ class ImageView(QGraphicsView):
                     rect.setPen(QPen(Qt.GlobalColor.cyan, 2))
                     self.scene.addItem(rect)
         if landmarks:
+            by_side = {}
+            for landmark in landmarks:
+                name = landmark.key.split(".", 1)[-1]
+                side = landmark.key.split(".", 1)[0] if "." in landmark.key else "default"
+                by_side.setdefault(side, {})[name] = landmark
+            # Connected mechanical/anatomical axes and joint-line pairs.
+            for side_points in by_side.values():
+                pairs = (
+                    ("hip", "femoral_knee"), ("tibial_knee", "ankle"),
+                    ("femur_shaft_prox", "femur_shaft_dist"),
+                    ("tibia_shaft_prox", "tibia_shaft_dist"),
+                    ("df_med", "df_lat"), ("tp_med", "tp_lat"),
+                )
+                for first, second in pairs:
+                    if first in side_points and second in side_points:
+                        p1 = side_points[first].pixel_coordinates or (side_points[first].x, side_points[first].y)
+                        p2 = side_points[second].pixel_coordinates or (side_points[second].x, side_points[second].y)
+                        line = QGraphicsLineItem(p1[0], p1[1], p2[0], p2[1])
+                        line.setPen(QPen(Qt.GlobalColor.cyan if "shaft" in first else Qt.GlobalColor.magenta, 4))
+                        self.scene.addItem(line)
+                if "hip" in side_points:
+                    hx, hy = side_points["hip"].pixel_coordinates or (side_points["hip"].x, side_points["hip"].y)
+                    circle = QGraphicsEllipseItem(hx - 30, hy - 30, 60, 60)
+                    circle.setPen(QPen(Qt.GlobalColor.yellow, 3))
+                    circle.setBrush(QBrush(Qt.BrushStyle.NoBrush))
+                    self.scene.addItem(circle)
             for landmark in landmarks:
                 px, py = landmark.pixel_coordinates or (landmark.x, landmark.y)
-                marker = QGraphicsEllipseItem(px - 6, py - 6, 12, 12)
+                marker = QGraphicsEllipseItem(px - 8, py - 8, 16, 16)
                 marker_color = Qt.GlobalColor.green if landmark.source == "manual" else Qt.GlobalColor.yellow
-                marker.setPen(QPen(marker_color, 2))
+                marker.setPen(QPen(marker_color, 3))
                 marker.setBrush(QBrush(Qt.BrushStyle.NoBrush))
                 self.scene.addItem(marker)
                 label = QGraphicsSimpleTextItem(landmark.key)
                 label.setBrush(QBrush(marker_color))
-                label.setPos(px + 8, py + 4)
+                label.setPos(px + 10, py + 6)
                 self.scene.addItem(label)
         self.fitInView(self.scene.itemsBoundingRect(), Qt.AspectRatioMode.KeepAspectRatio)
 
@@ -415,6 +441,9 @@ class MainWindow(QMainWindow):
                 result = calculate_side(
                     side_points, spacing=spacing,
                     side="Right" if side_key == "image_right" else "Left",
+                    calibration_verified=calibration.status.value in {
+                        "verified_dicom_calibration", "manual_fiducial_calibration"
+                    },
                 )
                 for name in (
                     "HKA_included_angle_deg", "Mechanical_TFA_deviation_deg",
