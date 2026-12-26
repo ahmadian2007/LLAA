@@ -42,6 +42,11 @@ class ImageView(QGraphicsView):
         self._press_position = None
         self._drag_key = None
 
+    def wheelEvent(self, event):
+        factor = 1.15 if event.angleDelta().y() > 0 else 1.0 / 1.15
+        self.scale(factor, factor)
+        event.accept()
+
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
             item = self.itemAt(event.position().toPoint())
@@ -73,10 +78,13 @@ class ImageView(QGraphicsView):
         self._press_position = None
         super().mouseReleaseEvent(event)
 
-    def show_array(self, pixels: np.ndarray, metadata=None, landmarks=None, rois=None, hip_radii=None, angle_values=None):
+    def show_array(self, pixels: np.ndarray, metadata=None, landmarks=None, rois=None, hip_radii=None, angle_values=None, preserve_view=True):
         metadata = metadata or {}
         hip_radii = hip_radii or {}
         angle_values = angle_values or {}
+        had_image = bool(self.scene.items()) and preserve_view
+        old_transform = self.transform()
+        old_center = self.mapToScene(self.viewport().rect().center()) if had_image else None
         if metadata.get("modality") == "RASTER":
             display = raster_display_uint8(pixels)
         else:
@@ -213,7 +221,11 @@ class ImageView(QGraphicsView):
                 label.setBrush(QBrush(marker_color))
                 label.setPos(px + 10, py + 6)
                 self.scene.addItem(label)
-        self.fitInView(self.scene.itemsBoundingRect(), Qt.AspectRatioMode.KeepAspectRatio)
+        if had_image and old_center is not None:
+            self.setTransform(old_transform)
+            self.centerOn(old_center)
+        else:
+            self.fitInView(self.scene.itemsBoundingRect(), Qt.AspectRatioMode.KeepAspectRatio)
 
 
 class MainWindow(QMainWindow):
@@ -360,7 +372,7 @@ class MainWindow(QMainWindow):
             self.current_view_source = loaded[0]
             self.current_view_pixels = loaded[0].pixels
             self.current_view_metadata = loaded[0].metadata
-            self._show_current_view()
+            self._show_current_view(preserve_view=False)
             self._refresh_live_measurements()
 
     def _select_source_image(self, row: int):
@@ -373,7 +385,7 @@ class MainWindow(QMainWindow):
         self.current_view_metadata = image.metadata
         self.current_rois = None
         self.ai_suggestions = []
-        self._show_current_view()
+        self._show_current_view(preserve_view=False)
         self._refresh_live_measurements()
         self._log(f"Viewing exposure {row + 1}/{len(self.images)}: {image.path.name}")
 
@@ -407,7 +419,7 @@ class MainWindow(QMainWindow):
                 self.current_view_source = self.images[0]
                 self.current_view_pixels = self.images[0].pixels
                 self.current_view_metadata = self.images[0].metadata
-                self._show_current_view()
+                self._show_current_view(preserve_view=False)
                 message = (
                     "Stitching was NOT completed. At least one exposure pair failed, "
                     "or not every imported exposure was included. No mosaic has been accepted. "
@@ -425,7 +437,7 @@ class MainWindow(QMainWindow):
             self.current_view_metadata = self.images[0].metadata
             self.current_rois = None
             self.ai_suggestions = []
-            self._show_current_view()
+            self._show_current_view(preserve_view=False)
             self._log("All exposures were included in the prototype mosaic. Measurement geometry remains unverified.")
             QMessageBox.information(
                 self, "Stitching completed",
@@ -490,7 +502,7 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "ETRO research inference failed", str(exc))
             self._log(f"ETRO RESEARCH FAILED: {exc}")
 
-    def _show_current_view(self):
+    def _show_current_view(self, preserve_view=True):
         if self.current_view_pixels is None:
             return
         manual = list(self.manual_landmarks.get(self.current_view_id or "", {}).values())
@@ -501,6 +513,7 @@ class MainWindow(QMainWindow):
             rois=self.current_rois,
             hip_radii={key.split(".", 1)[1]: value for key, value in self.hip_radii.items() if key.startswith((self.current_view_id or "") + ".")},
             angle_values=self._current_angle_values(),
+            preserve_view=preserve_view,
         )
 
     def _current_angle_values(self):
