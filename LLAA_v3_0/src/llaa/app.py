@@ -171,6 +171,26 @@ class ImageView(QGraphicsView):
                     joint_ray = (center[0] + lat[0] - med[0], center[1] + lat[1] - med[1])
                     add_angle_arc(center, fem_ray, joint_ray, "mLDFA",
                                   Qt.GlobalColor.green, values.get("mLDFA_deg"))
+                if all(k in side_points for k in ("femur_shaft_prox", "femur_shaft_dist", "df_med", "df_lat")):
+                    med, lat = xy("df_med"), xy("df_lat")
+                    center = ((med[0] + lat[0]) / 2.0, (med[1] + lat[1]) / 2.0)
+                    anatomical_ray = (
+                        center[0] + xy("femur_shaft_prox")[0] - xy("femur_shaft_dist")[0],
+                        center[1] + xy("femur_shaft_prox")[1] - xy("femur_shaft_dist")[1],
+                    )
+                    joint_ray = (center[0] + lat[0] - med[0], center[1] + lat[1] - med[1])
+                    add_angle_arc(center, anatomical_ray, joint_ray, "aLDFA",
+                                  Qt.GlobalColor.darkGreen, values.get("aLDFA_deg"))
+                if all(k in side_points for k in ("tibia_shaft_prox", "tibia_shaft_dist", "tp_med", "tp_lat")):
+                    med, lat = xy("tp_med"), xy("tp_lat")
+                    center = ((med[0] + lat[0]) / 2.0, (med[1] + lat[1]) / 2.0)
+                    anatomical_ray = (
+                        center[0] + xy("tibia_shaft_dist")[0] - xy("tibia_shaft_prox")[0],
+                        center[1] + xy("tibia_shaft_dist")[1] - xy("tibia_shaft_prox")[1],
+                    )
+                    joint_ray = (center[0] + med[0] - lat[0], center[1] + med[1] - lat[1])
+                    add_angle_arc(center, anatomical_ray, joint_ray, "aMPTA",
+                                  Qt.GlobalColor.darkCyan, values.get("aMPTA_deg"))
                 if all(k in side_points for k in ("ankle", "tibial_knee", "tp_med", "tp_lat")):
                     med, lat = xy("tp_med"), xy("tp_lat")
                     center = ((med[0] + lat[0]) / 2.0, (med[1] + lat[1]) / 2.0)
@@ -179,6 +199,27 @@ class ImageView(QGraphicsView):
                     joint_ray = (center[0] + med[0] - lat[0], center[1] + med[1] - lat[1])
                     add_angle_arc(center, tib_ray, joint_ray, "mMPTA",
                                   Qt.GlobalColor.cyan, values.get("mMPTA_deg"))
+                if all(k in side_points for k in ("femur_shaft_prox", "femur_shaft_dist",
+                                                       "tibia_shaft_prox", "tibia_shaft_dist",
+                                                       "femoral_knee", "tibial_knee")):
+                    fk, tk = xy("femoral_knee"), xy("tibial_knee")
+                    center = ((fk[0] + tk[0]) / 2.0, (fk[1] + tk[1]) / 2.0)
+                    fem_anat = (center[0] + xy("femur_shaft_prox")[0] - xy("femur_shaft_dist")[0],
+                                center[1] + xy("femur_shaft_prox")[1] - xy("femur_shaft_dist")[1])
+                    tib_anat = (center[0] + xy("tibia_shaft_dist")[0] - xy("tibia_shaft_prox")[0],
+                                center[1] + xy("tibia_shaft_dist")[1] - xy("tibia_shaft_prox")[1])
+                    add_angle_arc(center, fem_anat, tib_anat, "aTFA",
+                                  Qt.GlobalColor.darkYellow, values.get("aTFA_lateral_deg"))
+                if all(k in side_points for k in ("hip", "femoral_knee",
+                                                   "femur_shaft_prox", "femur_shaft_dist")):
+                    center = xy("femoral_knee")
+                    mechanical_ray = xy("hip")
+                    anatomical_ray = (
+                        center[0] + xy("femur_shaft_prox")[0] - xy("femur_shaft_dist")[0],
+                        center[1] + xy("femur_shaft_prox")[1] - xy("femur_shaft_dist")[1],
+                    )
+                    add_angle_arc(center, mechanical_ray, anatomical_ray, "aMFA",
+                                  Qt.GlobalColor.darkMagenta, values.get("aMFA_deg"))
                 if all(k in side_points for k in ("df_med", "df_lat", "tp_med", "tp_lat")):
                     dfm, dfl, tpm, tpl = xy("df_med"), xy("df_lat"), xy("tp_med"), xy("tp_lat")
                     dfc = ((dfm[0] + dfl[0]) / 2.0, (dfm[1] + dfl[1]) / 2.0)
