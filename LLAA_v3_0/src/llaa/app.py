@@ -17,7 +17,6 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QHBoxLayout, QWidget, QLabel, QCheckBox, QComboBox, QPushButton,
     QGraphicsEllipseItem, QGraphicsRectItem, QGraphicsSimpleTextItem,
 )
-)
 
 from llaa.dicom_io import load_image
 from llaa.domain import CoordinateFrame, Landmark, ReviewStatus, SourceImage
