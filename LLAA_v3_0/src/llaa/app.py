@@ -163,11 +163,19 @@ class ImageView(QGraphicsView):
                 for dx, dy in candidates:
                     text_item.setPos(anchor_x + dx, anchor_y + dy)
                     rect = text_item.sceneBoundingRect().adjusted(-4, -3, 4, 3)
-                    if not any(rect.intersects(old) for old in label_rects):
+                    inside_image = (
+                        rect.left() >= 1 and rect.top() >= 1
+                        and rect.right() <= w - 1 and rect.bottom() <= h - 1
+                    )
+                    if inside_image and not any(rect.intersects(old) for old in label_rects):
                         chosen = rect
                         break
                 if chosen is None:
-                    text_item.setPos(anchor_x + candidates[0][0], anchor_y + candidates[0][1])
+                    dx, dy = candidates[0]
+                    local_rect = text_item.boundingRect()
+                    px = min(max(anchor_x + dx, 2), max(2, w - local_rect.width() - 2))
+                    py = min(max(anchor_y + dy, 2), max(2, h - local_rect.height() - 2))
+                    text_item.setPos(px, py)
                     chosen = text_item.sceneBoundingRect().adjusted(-4, -3, 4, 3)
                 label_rects.append(chosen)
                 background = QGraphicsRectItem(text_item.boundingRect())
