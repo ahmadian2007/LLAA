@@ -1,5 +1,6 @@
 import pytest
 from llaa.measurements import calculate_side
+from llaa.domain import CoordinateFrame, Landmark, ReviewStatus
 
 
 def neutral_leg():
@@ -73,3 +74,19 @@ def test_mldta_uses_distal_plafond_and_talar_dome_landmarks():
     result = calculate_side(points, spacing=(1.0, 1.0), side="Right")
     assert result["mLDTA_deg"] == pytest.approx(90.0)
     assert result["talar_to_ankle_center_offset"] == pytest.approx(0.0)
+
+
+def test_spacing_correction_uses_preserved_source_pixels_not_stored_mm():
+    points = neutral_leg()
+    landmarks = {
+        key: Landmark(
+            key=key, x=value[0] * 100.0, y=value[1] * 100.0,
+            frame=CoordinateFrame.CALIBRATED, status=ReviewStatus.ACCEPTED,
+            pixel_coordinates=value,
+        )
+        for key, value in points.items()
+    }
+    result = calculate_side(landmarks, spacing=(1.0, 1.0), side="Right",
+                            calibration_verified=True)
+    assert result["mLDFA_deg"] == pytest.approx(90.0)
+    assert result["MAD_unit"] == "mm"
