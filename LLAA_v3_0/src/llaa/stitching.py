@@ -110,6 +110,17 @@ def stitch_pair(
     # mismatch cannot be concealed by smoothing the seam.
     mosaic = np.where(valid_a, base_shifted, warped).astype(np.float32)
     inlier_coverage_ok = inlier_coverage >= min_inlier_coverage
+    # A near-identity transform with virtually complete overlap contributes no
+    # new station coverage. This is a common false-positive when repeated detector
+    # texture or anatomy is matched across separate acquisition stations.
+    new_coverage_ratio = float(np.logical_and(valid_b, ~valid_a).sum()) / max(int(valid_b.sum()), 1)
+    near_identity = (
+        abs(float(matrix[0, 2])) < 3.0
+        and abs(float(matrix[1, 2])) < 3.0
+        and abs(rotation) < 0.05
+        and abs(scale - 1.0) < 0.002
+    )
+    suspicious_duplicate = overlap_ratio >= 0.98 and new_coverage_ratio < 0.02 and near_identity
     accepted = (
         count >= min_inliers
         and median_error <= max_median_error_px
@@ -117,6 +128,7 @@ def stitch_pair(
         and abs(scale - 1.0) <= max_scale_deviation
         and overlap_ratio >= min_overlap_ratio
         and inlier_coverage_ok
+        and not suspicious_duplicate
     )
     moving_transform = ImageTransform(
         moving.source_id, tuple(tuple(float(v) for v in row) for row in shifted[:2]),
@@ -135,6 +147,14 @@ def stitch_pair(
             "median_reprojection_error_px": median_error, "inlier_coverage": inlier_coverage,
             "scale": scale, "rotation_degrees": rotation,
             "measurement_geometry_verified": False,
+            "new_coverage_ratio_of_moving_image": new_coverage_ratio,
+            "near_identity_transform": near_identity,
+            "suspicious_duplicate_or_wrong_station": suspicious_duplicate,
+            "acceptance_note": (
+                "Rejected: near-identity registration with almost complete overlap adds no meaningful new coverage."
+                if suspicious_duplicate else
+                "Registration estimate accepted by engineering thresholds; anatomical/physical geometry remains unverified."
+            ),
         },
     )
 
