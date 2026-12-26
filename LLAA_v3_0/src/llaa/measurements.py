@@ -90,10 +90,14 @@ def calculate_side(points, spacing=None, side="Right", pixel_preview=False, cali
         return all(name in p for name in names)
 
     if has("hip","femoral_knee","tibial_knee","ankle"):
-        fem_mech=p["hip"]-p["femoral_knee"]
-        tib_mech=p["ankle"]-p["tibial_knee"]
-        hka_signed=((_signed_angle(fem_mech,tib_mech)-180.0+180.0)%360.0)-180.0
-        out["HKA_included_angle_deg"]=abs(_signed_angle(fem_mech,tib_mech))
+        # HKA is measured between the distal continuation of the femoral
+        # mechanical axis (hip -> femoral knee, extended below the knee) and
+        # the tibial mechanical axis (tibial knee -> ankle). Both rays point
+        # distally, so a straight limb is approximately 0 degrees, not 180.
+        femoral_distal_extension=p["femoral_knee"]-p["hip"]
+        tibial_distal_axis=p["ankle"]-p["tibial_knee"]
+        hka_signed=_signed_angle(femoral_distal_extension,tibial_distal_axis)
+        out["HKA_included_angle_deg"]=abs(hka_signed)
         out["Mechanical_TFA_deviation_deg"]=side_factor*hka_signed
         out["Mechanical_alignment"]=("varus" if out["Mechanical_TFA_deviation_deg"]>0.05 else
                                      "valgus" if out["Mechanical_TFA_deviation_deg"]< -0.05 else "neutral")
@@ -196,8 +200,12 @@ def calculate_hka(landmarks: dict[str,Landmark], calibration: CalibrationStatus)
     if any(landmarks[k].status not in {ReviewStatus.ACCEPTED,ReviewStatus.EDITED} for k in required):
         raise ValueError("Unapproved AI suggestions cannot be used for measurements.")
     p={k:_p(landmarks,k) for k in required}
-    value=abs(_signed_angle(p["hip"]-p["femoral_knee"],p["ankle"]-p["tibial_knee"]))
+    # Compare the presumed distal extension of the femoral mechanical axis
+    # with the distal tibial mechanical axis. A straight limb is ~0 degrees.
+    femoral_distal_extension=p["femoral_knee"]-p["hip"]
+    tibial_distal_axis=p["ankle"]-p["tibial_knee"]
+    value=abs(_signed_angle(femoral_distal_extension,tibial_distal_axis))
     calibrated=calibration in {CalibrationStatus.VERIFIED_DICOM,CalibrationStatus.MANUAL_FIDUCIAL} and frames=={CoordinateFrame.CALIBRATED}
     return Measurement("HKA_included_angle",value,"degrees",
-        "Included angle between separate femoral and tibial mechanical axes.",
+        "Angle between the distal extension of the femoral mechanical axis and the tibial mechanical axis; a straight mechanical axis is 0 degrees.",
         calibration,False,[] if calibrated else ["Provisional coordinate-space angle; physical aspect ratio must be verified."])
