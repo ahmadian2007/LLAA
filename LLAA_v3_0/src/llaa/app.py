@@ -584,6 +584,7 @@ class MainWindow(QMainWindow):
         self.hip_radii.clear()
         self.locked_views.clear()
         self.annotation_history.clear()
+        self._pair_undo_boundaries.clear()
         self.ai_suggestions = []
         self.current_rois = None
         if loaded:
