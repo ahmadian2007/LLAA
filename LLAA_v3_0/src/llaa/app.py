@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import sys
+from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
@@ -48,6 +50,7 @@ class MainWindow(QMainWindow):
         self.resize(1400, 900)
         self.images: list[SourceImage] = []
         self.mosaic: np.ndarray | None = None
+        self.stitch_result = None
         self.image_view = ImageView()
         self.status = QTextEdit()
         self.status.setReadOnly(True)
@@ -102,6 +105,7 @@ class MainWindow(QMainWindow):
                 self._log(f"FAILED {Path(path).name}: {exc}")
         self.images = loaded
         self.mosaic = None
+        self.stitch_result = None
         if loaded:
             self.image_view.show_array(loaded[0].pixels)
 
@@ -112,6 +116,7 @@ class MainWindow(QMainWindow):
         try:
             result = stitch_pair(self.images[0], self.images[1])
             self.mosaic = result.pixels
+            self.stitch_result = result
             self.image_view.show_array(result.pixels)
             self._log(f"Stitch accepted={result.accepted}; diagnostics={result.diagnostics}")
             for transform in result.transforms:
@@ -133,7 +138,29 @@ class MainWindow(QMainWindow):
         lo, hi = np.percentile(x, (0.1, 99.9))
         out = np.clip((x - lo) * (65535.0 / max(hi - lo, 1)), 0, 65535).astype(np.uint16)
         Image.fromarray(out).save(path)
-        self._log(f"Exported display mosaic to {path}. Original exposures remain unchanged; transform metadata must be retained with the study.")
+        if self.stitch_result is not None:
+            provenance = {
+                "application": "LLAA 3.0.0a1",
+                "export_type": "display_mosaic_not_original_source_pixels",
+                "accepted_for_measurement": bool(self.stitch_result.accepted),
+                "source_images": [
+                    {
+                        "source_id": image.source_id,
+                        "filename": image.path.name,
+                        "calibration_status": image.geometry.calibration.status.value,
+                        "calibration_source": image.geometry.calibration.source,
+                        "pixel_spacing": image.geometry.pixel_spacing,
+                        "frame_of_reference_uid": image.geometry.frame_of_reference_uid,
+                    } for image in self.images
+                ],
+                "transforms": [asdict(t) for t in self.stitch_result.transforms],
+                "diagnostics": self.stitch_result.diagnostics,
+                "warning": "Display mosaic is not a substitute for source images. Do not measure unless stitch and calibration are independently validated.",
+            }
+            sidecar = str(Path(path).with_suffix(".llaa.json"))
+            Path(sidecar).write_text(json.dumps(provenance, indent=2), encoding="utf-8")
+            self._log(f"Saved transform/calibration provenance sidecar: {sidecar}")
+        self._log(f"Exported display mosaic to {path}. Original exposures remain unchanged.")
 
 def main() -> int:
     app = QApplication(sys.argv)
