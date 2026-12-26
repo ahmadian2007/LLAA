@@ -41,6 +41,8 @@ class ImageView(QGraphicsView):
         # Left mouse is reserved for landmark placement/editing. Panning is
         # deliberately handled only by the middle mouse button below.
         self.setDragMode(QGraphicsView.DragMode.NoDrag)
+        self.setCursor(Qt.CursorShape.ArrowCursor)
+        self.viewport().setCursor(Qt.CursorShape.ArrowCursor)
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
         self._press_position = None
         self._drag_key = None
@@ -82,7 +84,6 @@ class ImageView(QGraphicsView):
         position = event.position().toPoint()
         if event.button() == Qt.MouseButton.MiddleButton:
             self._pan_last_position = position
-            self.setCursor(Qt.CursorShape.ClosedHandCursor)
             event.accept()
             return
 
@@ -130,7 +131,8 @@ class ImageView(QGraphicsView):
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.MouseButton.MiddleButton and self._pan_last_position is not None:
             self._pan_last_position = None
-            self.unsetCursor()
+            self.setCursor(Qt.CursorShape.ArrowCursor)
+            self.viewport().setCursor(Qt.CursorShape.ArrowCursor)
             event.accept()
             return
         if event.button() == Qt.MouseButton.LeftButton and self._pair_dragging:
