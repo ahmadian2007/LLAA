@@ -411,6 +411,7 @@ class ImageView(QGraphicsView):
                     circle_pen.setCosmetic(True)
                     circle.setPen(circle_pen)
                     circle.setBrush(QBrush(Qt.BrushStyle.NoBrush))
+                    circle.setData(0, f"__hip_circle__.{side}")
                     self.scene.addItem(circle)
                     radius_handle = QGraphicsEllipseItem(-9, -9, 18, 18)
                     radius_handle.setPos(hx + radius, hy)
@@ -892,8 +893,14 @@ class MainWindow(QMainWindow):
             radius_key = f"{self.current_view_id}.{side}"
             if self._drag_original is None:
                 self._drag_original = (self.current_view_id, key, self.hip_radii.get(radius_key, 30.0))
-            self.hip_radii[radius_key] = max(8.0, min(300.0, math.hypot(x - center[0], y - center[1])))
-            self._show_current_view()
+            radius = max(8.0, min(300.0, math.hypot(x - center[0], y - center[1])))
+            self.hip_radii[radius_key] = radius
+            for item in self.image_view.scene.items():
+                item_key = item.data(0)
+                if item_key == f"__hip_circle__.{side}":
+                    item.setRect(center[0] - radius, center[1] - radius, 2 * radius, 2 * radius)
+                elif item_key == key:
+                    item.setPos(center[0] + radius, center[1])
             return
         point = self.manual_landmarks.get(self.current_view_id, {}).get(key)
         if point is None:
