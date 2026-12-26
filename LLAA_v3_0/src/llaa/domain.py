@@ -62,12 +62,15 @@ class SourceImage:
     pixels: np.ndarray
     geometry: ImageGeometry
     metadata: dict[str, Any] = field(default_factory=dict)
+    valid_mask: np.ndarray | None = None
 
     def __post_init__(self) -> None:
         if self.pixels.ndim != 2:
             raise ValueError("LLAA currently expects a single 2D grayscale image per exposure.")
         if self.pixels.shape != (self.geometry.rows, self.geometry.columns):
             raise ValueError("Pixel array dimensions do not match image geometry.")
+        if self.valid_mask is not None and self.valid_mask.shape != self.pixels.shape:
+            raise ValueError("Valid-pixel mask dimensions do not match image pixels.")
 
 
 @dataclass(frozen=True)
