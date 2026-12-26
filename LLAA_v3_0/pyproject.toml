@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=75", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "llaa"
+version = "3.0.0a1"
+description = "Offline-first lower-limb alignment analysis"
+readme = "README.md"
+requires-python = ">=3.14"
+license = { text = "Proprietary project code; third-party dependencies retain their own licenses" }
+dependencies = [
+  "numpy>=2.2",
+  "pydicom>=3.0",
+  "Pillow>=11.0",
+  "PySide6>=6.9",
+  "SimpleITK>=2.5",
+]
+
+[project.optional-dependencies]
+stitching = ["opencv-python>=4.11"]
+dev = ["pytest>=8.3", "pytest-cov>=6.0", "ruff>=0.11"]
+
+[project.scripts]
+llaa = "llaa.app:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
