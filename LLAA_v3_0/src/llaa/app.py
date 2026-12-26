@@ -103,7 +103,7 @@ class ImageView(QGraphicsView):
                     item = side_points[name]
                     return item.pixel_coordinates or (item.x, item.y)
 
-                def add_angle_arc(center, ray_a, ray_b, label, color):
+                def add_angle_arc(center, ray_a, ray_b, label, color, value=None):
                     ax, ay = ray_a[0] - center[0], ray_a[1] - center[1]
                     bx, by = ray_b[0] - center[0], ray_b[1] - center[1]
                     if math.hypot(ax, ay) < 1 or math.hypot(bx, by) < 1:
@@ -124,31 +124,57 @@ class ImageView(QGraphicsView):
                     arc.setPen(QPen(color, 3))
                     self.scene.addItem(arc)
                     mid = start + delta / 2.0
-                    text = QGraphicsSimpleTextItem(label)
+                    caption = f"{label} {value:.1f}°" if value is not None else label
+                    text = QGraphicsSimpleTextItem(caption)
                     text.setBrush(QBrush(color))
                     text.setPos(center[0] + (radius + 7) * math.cos(mid),
                                 center[1] + (radius + 7) * math.sin(mid))
                     self.scene.addItem(text)
 
+                side_name = next((name for name in ("image_left", "image_right")
+                                  if name in angle_values), None)
+                values = angle_values.get(side_name, {}) if side_name else {}
                 if all(k in side_points for k in ("hip", "femoral_knee", "tibial_knee", "ankle")):
                     fk, tk = xy("femoral_knee"), xy("tibial_knee")
-                    center = ((fk[0] + tk[0]) / 2.0, (fk[1] + tk[1]) / 2.0)
-                    add_angle_arc(center, xy("hip"), xy("ankle"), "HKA", Qt.GlobalColor.yellow)
+                    center = fk
+                    tibial_ray = (fk[0] + xy("ankle")[0] - tk[0],
+                                  fk[1] + xy("ankle")[1] - tk[1])
+                    add_angle_arc(center, xy("hip"), tibial_ray, "HKA",
+                                  Qt.GlobalColor.yellow, values.get("HKA_included_angle_deg"))
                 if all(k in side_points for k in ("hip", "femoral_knee", "df_med", "df_lat")):
-                    center = ((xy("df_med")[0] + xy("df_lat")[0]) / 2.0,
-                              (xy("df_med")[1] + xy("df_lat")[1]) / 2.0)
-                    add_angle_arc(center, xy("hip"), xy("df_lat"), "mLDFA", Qt.GlobalColor.green)
+                    med, lat = xy("df_med"), xy("df_lat")
+                    center = ((med[0] + lat[0]) / 2.0, (med[1] + lat[1]) / 2.0)
+                    fem_ray = (center[0] + xy("hip")[0] - xy("femoral_knee")[0],
+                               center[1] + xy("hip")[1] - xy("femoral_knee")[1])
+                    joint_ray = (center[0] + lat[0] - med[0], center[1] + lat[1] - med[1])
+                    add_angle_arc(center, fem_ray, joint_ray, "mLDFA",
+                                  Qt.GlobalColor.green, values.get("mLDFA_deg"))
                 if all(k in side_points for k in ("ankle", "tibial_knee", "tp_med", "tp_lat")):
-                    center = ((xy("tp_med")[0] + xy("tp_lat")[0]) / 2.0,
-                              (xy("tp_med")[1] + xy("tp_lat")[1]) / 2.0)
-                    add_angle_arc(center, xy("ankle"), xy("tp_med"), "mMPTA", Qt.GlobalColor.cyan)
+                    med, lat = xy("tp_med"), xy("tp_lat")
+                    center = ((med[0] + lat[0]) / 2.0, (med[1] + lat[1]) / 2.0)
+                    tib_ray = (center[0] + xy("ankle")[0] - xy("tibial_knee")[0],
+                               center[1] + xy("ankle")[1] - xy("tibial_knee")[1])
+                    joint_ray = (center[0] + med[0] - lat[0], center[1] + med[1] - lat[1])
+                    add_angle_arc(center, tib_ray, joint_ray, "mMPTA",
+                                  Qt.GlobalColor.cyan, values.get("mMPTA_deg"))
                 if all(k in side_points for k in ("df_med", "df_lat", "tp_med", "tp_lat")):
-                    dfc = ((xy("df_med")[0] + xy("df_lat")[0]) / 2.0,
-                           (xy("df_med")[1] + xy("df_lat")[1]) / 2.0)
-                    tpc = ((xy("tp_med")[0] + xy("tp_lat")[0]) / 2.0,
-                           (xy("tp_med")[1] + xy("tp_lat")[1]) / 2.0)
+                    dfm, dfl, tpm, tpl = xy("df_med"), xy("df_lat"), xy("tp_med"), xy("tp_lat")
+                    dfc = ((dfm[0] + dfl[0]) / 2.0, (dfm[1] + dfl[1]) / 2.0)
+                    tpc = ((tpm[0] + tpl[0]) / 2.0, (tpm[1] + tpl[1]) / 2.0)
                     center = ((dfc[0] + tpc[0]) / 2.0, (dfc[1] + tpc[1]) / 2.0)
-                    add_angle_arc(center, xy("df_lat"), xy("tp_lat"), "JLCA", Qt.GlobalColor.magenta)
+                    fem_line = (center[0] + dfl[0] - dfm[0], center[1] + dfl[1] - dfm[1])
+                    tib_line = (center[0] + tpl[0] - tpm[0], center[1] + tpl[1] - tpm[1])
+                    add_angle_arc(center, fem_line, tib_line, "JLCA",
+                                  Qt.GlobalColor.magenta, values.get("JLCA_unsigned_deg"))
+                if all(k in side_points for k in ("tibial_knee", "talar_dome_center", "dt_med", "dt_lat")):
+                    med, lat = xy("dt_med"), xy("dt_lat")
+                    center = ((med[0] + lat[0]) / 2.0, (med[1] + lat[1]) / 2.0)
+                    ankle = xy("talar_dome_center")
+                    tib_ray = (center[0] + xy("tibial_knee")[0] - ankle[0],
+                               center[1] + xy("tibial_knee")[1] - ankle[1])
+                    joint_ray = (center[0] + lat[0] - med[0], center[1] + lat[1] - med[1])
+                    add_angle_arc(center, tib_ray, joint_ray, "mLDTA",
+                                  Qt.GlobalColor.darkCyan, values.get("mLDTA_deg"))
                 pairs = (
                     ("hip", "femoral_knee"), ("tibial_knee", "ankle"),
                     ("femur_shaft_prox", "femur_shaft_dist"),
