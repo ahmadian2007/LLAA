@@ -98,7 +98,7 @@ class ImageView(QGraphicsView):
                 side = landmark.key.split(".", 1)[0] if "." in landmark.key else "default"
                 by_side.setdefault(side, {})[name] = landmark
             # Connected mechanical/anatomical axes and joint-line pairs.
-            for side_points in by_side.values():
+            for side_name, side_points in by_side.items():
                 def xy(name):
                     item = side_points[name]
                     return item.pixel_coordinates or (item.x, item.y)
@@ -131,9 +131,7 @@ class ImageView(QGraphicsView):
                                 center[1] + (radius + 7) * math.sin(mid))
                     self.scene.addItem(text)
 
-                side_name = next((name for name in ("image_left", "image_right")
-                                  if name in angle_values), None)
-                values = angle_values.get(side_name, {}) if side_name else {}
+                values = angle_values.get(side_name, {})
                 if all(k in side_points for k in ("hip", "femoral_knee", "tibial_knee", "ankle")):
                     fk, tk = xy("femoral_knee"), xy("tibial_knee")
                     center = fk
@@ -517,9 +515,10 @@ class MainWindow(QMainWindow):
             "tibia_shaft_prox", "tibia_shaft_dist",
             "df_med", "df_lat", "tp_med", "tp_lat",
         }
+        optional = {"dt_med", "dt_lat", "talar_dome_center"}
         result = {}
         for side in ("image_left", "image_right"):
-            values = {name: points[f"{side}.{name}"] for name in required if f"{side}.{name}" in points}
+            values = {name: points[f"{side}.{name}"] for name in required | optional if f"{side}.{name}" in points}
             if required.issubset(values):
                 try:
                     result[side] = calculate_side(
@@ -664,7 +663,8 @@ class MainWindow(QMainWindow):
         for side_key, side_label in (("image_left", "Image-left"), ("image_right", "Image-right")):
             side_points = {
                 name: points[f"{side_key}.{name}"]
-                for name in required if f"{side_key}.{name}" in points
+                for name in required | {"dt_med", "dt_lat", "talar_dome_center"}
+                if f"{side_key}.{name}" in points
             }
             if not side_points:
                 continue
@@ -684,15 +684,18 @@ class MainWindow(QMainWindow):
                     },
                 )
                 mldta = result.get("mLDTA_deg")
-                summaries.append(
+                summary = (
                     f"{side_label}: HKA {result['HKA_included_angle_deg']:.1f}° | "
                     f"mLDFA {result['mLDFA_deg']:.1f}° | mMPTA {result['mMPTA_deg']:.1f}° | "
                     f"aLDFA {result['aLDFA_deg']:.1f}° | aMPTA {result['aMPTA_deg']:.1f}° | "
                     f"JLCA {result['JLCA_signed_deg']:+.1f}° | "
-                    f"MAD {result['MAD_signed']:.1f} {result['MAD_unit']} | "
-                    f"mLDTA {mldta:.1f}°" if mldta is not None else
-                    f"{side_label}: mLDTA awaiting distal plafond and talar landmarks."
+                    f"MAD {result['MAD_signed']:.1f} {result['MAD_unit']}"
                 )
+                if mldta is not None:
+                    summary += f" | mLDTA {mldta:.1f}°"
+                else:
+                    summary += " | mLDTA awaiting distal plafond and talar landmarks"
+                summaries.append(summary)
             except Exception as exc:
                 summaries.append(f"{side_label}: preview unavailable ({exc}).")
         if not summaries:
