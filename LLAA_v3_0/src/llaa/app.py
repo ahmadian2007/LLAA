@@ -133,12 +133,27 @@ class ImageView(QGraphicsView):
                     arc.setPen(QPen(color, 3))
                     self.scene.addItem(arc)
                     mid = start + delta / 2.0
+                    tip = (center[0] + radius * math.cos(mid), center[1] + radius * math.sin(mid))
                     caption = f"{label} {value:.1f}°" if value is not None else label
                     text = QGraphicsSimpleTextItem(caption)
                     text.setBrush(QBrush(color))
-                    text.setPos(center[0] + (radius + 7) * math.cos(mid),
-                                center[1] + (radius + 7) * math.sin(mid))
+                    label_x = center[0] + (radius + 24) * math.cos(mid)
+                    label_y = center[1] + (radius + 24) * math.sin(mid)
+                    text.setPos(label_x, label_y)
                     self.scene.addItem(text)
+                    leader = QPainterPath()
+                    leader.moveTo(label_x, label_y)
+                    leader.lineTo(*tip)
+                    arrow_size = 7.0
+                    for sign in (-1.0, 1.0):
+                        angle = mid + math.pi + sign * 0.55
+                        leader.moveTo(*tip)
+                        leader.lineTo(tip[0] + arrow_size * math.cos(angle),
+                                      tip[1] + arrow_size * math.sin(angle))
+                    leader_item = QGraphicsPathItem(leader)
+                    leader_item.setPen(QPen(color, 1.5))
+                    leader_item.setZValue(12)
+                    self.scene.addItem(leader_item)
 
                 values = angle_values.get(side_name, {})
                 if all(k in side_points for k in ("hip", "femoral_knee", "tibial_knee", "ankle")):
@@ -186,7 +201,7 @@ class ImageView(QGraphicsView):
                     ("hip", "femoral_knee"), ("tibial_knee", "ankle"),
                     ("femur_shaft_prox", "femur_shaft_dist"),
                     ("tibia_shaft_prox", "tibia_shaft_dist"),
-                    ("df_med", "df_lat"), ("tp_med", "tp_lat"),
+                    ("df_med", "df_lat"), ("tp_med", "tp_lat"), ("dt_med", "dt_lat"),
                 )
                 for first, second in pairs:
                     if first in side_points and second in side_points:
@@ -217,9 +232,29 @@ class ImageView(QGraphicsView):
                 marker.setData(0, landmark.key)
                 marker.setZValue(30)
                 self.scene.addItem(marker)
-                label = QGraphicsSimpleTextItem(landmark.key)
+                short_labels = {
+                    "femoral_knee": "Fem knee", "tibial_knee": "Tib knee",
+                    "femur_shaft_prox": "Fem shaft P", "femur_shaft_dist": "Fem shaft D",
+                    "tibia_shaft_prox": "Tib shaft P", "tibia_shaft_dist": "Tib shaft D",
+                    "df_med": "DF medial", "df_lat": "DF lateral",
+                    "tp_med": "TP medial", "tp_lat": "TP lateral",
+                    "dt_med": "DT medial", "dt_lat": "DT lateral",
+                    "talar_dome_center": "Talar centre",
+                }
+                name = landmark.key.split(".", 1)[-1]
+                label = QGraphicsSimpleTextItem(short_labels.get(name, name.replace("_", " ")))
                 label.setBrush(QBrush(marker_color))
-                label.setPos(px + 10, py + 6)
+                offsets = {
+                    "hip": (13, -25), "femoral_knee": (14, -25), "tibial_knee": (14, 12),
+                    "ankle": (13, 12), "femur_shaft_prox": (-92, -15),
+                    "femur_shaft_dist": (-92, 12), "tibia_shaft_prox": (-92, -15),
+                    "tibia_shaft_dist": (-92, 12), "df_med": (-78, -27),
+                    "df_lat": (14, -27), "tp_med": (-78, 14), "tp_lat": (14, 14),
+                    "dt_med": (-78, -27), "dt_lat": (14, -27), "talar_dome_center": (14, 13),
+                }
+                dx, dy = offsets.get(name, (13, 10))
+                label.setPos(px + dx, py + dy)
+                label.setZValue(40)
                 self.scene.addItem(label)
         if had_image and old_center is not None:
             self.setTransform(old_transform)
