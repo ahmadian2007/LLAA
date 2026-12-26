@@ -144,7 +144,13 @@ def stitch_sequence(images: list[SourceImage]) -> StitchResult:
     if len(images) < 2:
         raise ValueError("At least two exposures are required.")
     if len(images) == 2:
-        return stitch_pair(images[0], images[1])
+        pair = stitch_pair(images[0], images[1])
+        pair.diagnostics = {
+            **pair.diagnostics,
+            "pair_diagnostics": [dict(pair.diagnostics)],
+            "measurement_geometry_verified": False,
+        }
+        return pair
 
     first = images[0]
     h, w = first.pixels.shape
