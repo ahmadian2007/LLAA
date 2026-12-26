@@ -1,25 +1,35 @@
 # LLAA 3.0 integration status
 
-## Incorporated into the rewrite
+Updated: 2026-12-26
 
-- **SimpleITK**: declared as the physical image geometry/resampling foundation. The first implementation currently uses LLAA-owned coordinate transforms; a dedicated SimpleITK resampling backend remains to be connected and verified on Windows/Python 3.14.
-- **MSK-Rad paper methodology**: informs landmark/axis semantics, but no GPL-3.0 code is copied.
-- **Lee et al. 2024**: informs canonical landmark distinctions; no code or dataset copied.
-- **Pittsburgh CPAK**: human-in-the-loop review and training-workflow concepts inform the rewrite; no cloud code copied.
-- **ETRO-MIT Lnd-Sgm/SGR**: optional local AI provider boundary is prepared. No weights are bundled because the weights are CC BY-NC-SA 4.0 and explicitly research-only/not for clinical use. A model adapter requires a separate compatibility and license decision.
-- **DICOM**: image position, orientation, frame UID, PixelSpacing, ImagerPixelSpacing and calibration metadata are retained in domain records.
-- **Stitching**: initial two-image constrained similarity registration uses SIFT/ORB + RANSAC and records the source-to-mosaic matrices and diagnostics. It does not use a projective homography.
+## Integrated in the rewrite branch
 
-## Not yet complete
+- **New independent application package:** `src/llaa`, with a PySide6 desktop shell; the v2.1 code remains untouched on its own branch.
+- **DICOM/raster ingestion:** retains raw pixel arrays, Pixel Spacing, Imager Pixel Spacing, calibration type/description, Image Position/Orientation, FrameOfReferenceUID, modality/rescale metadata and source identity.
+- **Calibration gating:** millimetre conversion is blocked when calibration evidence is indeterminate. A Pixel Spacing value alone is not treated as proof of calibration.
+- **SimpleITK adapter:** represents DICOM image planes as one-slice 3D images, preserving 3D patient-space origin and direction cosines.
+- **Multi-exposure stitching:** sequential two-or-more-image feature registration with similarity transforms, source-to-final-mosaic transform composition, valid-pixel masks, overlap ratio, inlier coverage and error diagnostics. No projective homography is used. Overlap is not feather-blended; source images remain immutable.
+- **Mosaic export provenance:** exports a display TIFF plus a JSON sidecar containing source IDs, calibration states, source-to-mosaic transforms and registration diagnostics.
+- **Measurement primitives:** MAD uses the tibial joint-line midpoint; angle calculations require consistent calibrated coordinates. HKA is currently an unsigned included angle, not a final signed varus/valgus metric.
+- **ETRO-MIT Lnd-Sgm research adapter:** optional offline ROI detector + VGG16-U-Net segmentation pipeline; SHA-256 verification; safe `weights_only=True` loading; no ImageNet downloads; 512×512 ROI preprocessing; model-specific output landmarks remain unapproved suggestions. GUI entry requires explicit research-only acknowledgement.
+- **Third-party notices:** ETRO source code Apache-2.0 and Ternaus decoder-block MIT notices are included. Research weights are not bundled.
+- **CI:** Windows and Ubuntu, Python 3.14, install and unit-test workflow.
 
-- Multi-exposure sequencing and global optimization.
-- DICOM metadata-driven placement for compatible acquisitions.
-- SimpleITK resampling implementation and Windows wheel verification.
-- Manual landmark editing UI and report/export template.
-- Full LLAA measurement suite with clinically approved signed conventions and calibration gating.
-- ETRO model preprocessing/adapter and legal research-mode separation.
-- DICOM SEG/structured annotation persistence.
-- Patient-level dataset curation, audit history and validation datasets.
-- Installer/package build and end-to-end Windows testing.
+## Important limits (not yet complete)
 
-The application must remain labelled a research/development prototype until these items are implemented and independently validated.
+- The new stitching engine is an initial feature-based prototype. It is not clinically validated, and sequential composition may accumulate drift. It does not yet solve a global multi-image optimization problem or use DICOM metadata for automatic station placement.
+- The current GUI supports loading, viewing, stitching, export and research-only ETRO suggestions. It does not yet include a complete manual landmark editor, annotation acceptance workflow, or clinical measurement report.
+- ETRO model weights are CC BY-NC-SA 4.0, research-only and explicitly not for diagnosis/clinical decisions. The adapter requires all four local checkpoint files with exact hashes. It has not yet been executed against the checkpoints in this branch.
+- ETRO channel semantics are deliberately retained as model-specific keys. The adapter does not automatically equate its single knee center with LLAA's distinct femoral and tibial knee centers or assign medial/lateral joint-line endpoints.
+- The model was trained for its own full-leg image/ROI pipeline. No claim is made that its performance transfers to LLAA acquisitions, stitched mosaics, hardware, severe deformity or local patient populations.
+- The PyTorch/torchvision optional extra and Windows wheel compatibility must be verified by installing and running the model on the target machine.
+- The Lee 2024 code archive remains a follow-up candidate; it is not copied into this branch.
+- Patient-level annotation storage, adjudication, dataset versioning, model fine-tuning, DICOM SEG, report export, packaging and independent clinical validation remain future work.
+
+## Explicit non-integration decisions
+
+- No GPL-3.0 MSK-Rad code or GPL-3.0 DICOM REG helper code is copied.
+- No unlicensed code from the X-ray stitching repository or YouOnlyLiftOnce repository is copied.
+- No CC BY-NC-SA model weights are bundled.
+- No cloud API, cloud inference or external patient-image upload is used.
+- AI predictions never silently replace radiologist-approved landmarks.
