@@ -288,7 +288,7 @@ class ImageView(QGraphicsView):
                     chosen_path = None
                     chosen_stroke = None
                     chosen_radius = base_radius
-                    for radius_factor in (1.0, 1.28, 1.58, 1.92, 2.3):
+                    for radius_factor in (1.0, 1.28, 1.58, 1.92, 2.3, 2.8, 3.4, 4.1):
                         radius = base_radius * radius_factor
                         candidate = QPainterPath()
                         for index in range(49):
@@ -302,7 +302,20 @@ class ImageView(QGraphicsView):
                         stroker = QPainterPathStroker()
                         stroker.setWidth(9.0)
                         stroke = stroker.createStroke(candidate)
-                        if not any(stroke.intersects(old) for old in angle_strokes):
+                        bounds = stroke.boundingRect()
+                        inside_image = (
+                            bounds.left() >= 1 and bounds.top() >= 1
+                            and bounds.right() <= w - 1 and bounds.bottom() <= h - 1
+                        )
+                        hits_label = False
+                        for occupied in label_rects:
+                            occupied_path = QPainterPath()
+                            occupied_path.addRect(occupied)
+                            if stroke.intersects(occupied_path):
+                                hits_label = True
+                                break
+                        if (inside_image and not hits_label
+                                and not any(stroke.intersects(old) for old in angle_strokes)):
                             chosen_path, chosen_stroke, chosen_radius = candidate, stroke, radius
                             break
                     if chosen_path is None:
