@@ -102,6 +102,8 @@ def calculate_side(points, spacing=None, side="Right", pixel_preview=False, cali
     out["Tibial_mechanical_length"]=_length(p["tibial_knee"],p["ankle"])
     out["Femoral_joint_to_joint_length"]=_length(p["hip"],df_center)
     out["Tibial_joint_to_joint_length"]=_length(tp_center,p["ankle"])
+    out["Femoral_anatomical_length_projected"] = out["Femoral_joint_to_joint_length"]
+    out["Tibial_anatomical_length_projected"] = out["Tibial_joint_to_joint_length"]
     out["length_unit"]="mm" if calibration_verified else ("unverified_spacing_units" if corrected else "pixels")
     out["conventions"]={"Mechanical_TFA_deviation":"positive varus; negative valgus",
         "JLCA_signed":"positive medial convergence; negative lateral convergence",
