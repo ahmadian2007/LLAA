@@ -145,7 +145,7 @@ Each suggestion must carry:
 
 1. Sanchez SA, Van Overschelde P, Vandemeulebroucke J. *Segmentation-guided coordinate regression for robust landmark detection on X-rays: application to automated assessment of lower limb alignment.* IEEE Access. 2024;12:61484–61497. https://doi.org/10.1109/ACCESS.2024.3394895. Source: https://github.com/ETRO-MIT/LowerLimbMalalignment-SGR
 2. Wilhelm NJ et al. *Multicentric development and validation of a multi-scale and multi-task deep learning model for comprehensive lower extremity alignment analysis.* Artificial Intelligence in Medicine. 2024;150:102843. https://doi.org/10.1016/j.artmed.2024.102843. Source: https://github.com/NikonPic/AlignmentNet
-3. SGR model card and weight license: https://huggingface.co/samador7/sgr-lnd-det-v1
+3. 2025 pretrained model-weight repository and model card (segmentation, heatmap, coordinate regression, SGR, and ROI detector; CC BY-NC-SA 4.0; research-only): https://huggingface.co/samador7/sgm-lnd-det-v1
 4. Detectron2 installation guidance: https://github.com/facebookresearch/detectron2/blob/main/INSTALL.md
 5. PyTorch Windows/Python installation guidance: https://pytorch.org/get-started/locally/
 
@@ -167,3 +167,39 @@ Additional calculation items for the next audit:
 - Preserve image geometry through DICOM orientation and any accepted stitching transform; spacing-only scaling is not a substitute for a complete coordinate-frame contract when the image has been reoriented or stitched.
 - Build a reference-case suite with radiologist-approved landmarks and independently verified angle values. Synthetic tests alone cannot establish clinical correctness.
 
+
+
+## 6. Research-only pretrained model package — approved direction
+
+The user has explicitly authorized including research-only pretrained weights in LLAA's development and evaluation work, in addition to using the upstream architectures as references. This approval does not change the upstream license or model-card restrictions.
+
+### Newly verified 2025 weight release
+
+The currently visible Hugging Face model card is **samador7/sgm-lnd-det-v1** (note the repository slug is `sgm`, not `sgr`). It provides weights for four landmark-localization approaches — image segmentation, heatmap regression, coordinate regression, and segmentation-guided coordinate regression — plus a Faster R-CNN ROI detector. It lists hip (1 landmark), knee (5 landmarks), and ankle (2 landmarks) models. Inputs are region crops resized to 512×512 and replicated to three channels; outputs are crop-coordinate probability maps or coordinates that must be transformed back to the original image frame. The repository card says crop preprocessing and downstream alignment metric computation are not implemented in the weight repository itself.
+
+The associated 2025 IEEE Access benchmark compared these approaches and reported that optimized U-Net segmentation performed best in its evaluation (median landmark error 1.16 mm [IQR 1.50 mm]), ahead of heatmap regression (1.19 mm [1.61 mm]), SGR (1.47 mm [1.67 mm]), and coordinate regression (3.11 mm [2.87 mm]). This is a reason to benchmark the segmentation weights first rather than assuming SGR is the best model. These are results on the authors' dataset and protocol, not a guarantee of performance on LLAA or a different hospital population.
+
+### License and permitted separation
+
+The weight repository declares CC BY-NC-SA 4.0. Its model card states that the weights are research-only, are not clinically validated, and must not be used for diagnostic or medical decision-making. Radiologist review is required for LLAA's research annotations and any future clinical validation, but human review does not override the weight license or the model-card restriction.
+
+Therefore:
+- Add the upstream checkpoints to an **optional, isolated, local research/evaluation package**, not the base LLAA install and not a clinical inference workflow.
+- Research mode may run controlled landmark-localization experiments on appropriately authorized, anonymized data; record model, checkpoint hash, preprocessing, crop transform, outputs, and radiologist adjudication. Do not present outputs as clinical recommendations or use them to make patient-care decisions.
+- Keep the existing manual/approved LLAA workflow independent. No research model may silently replace landmarks, measurements, or radiologist decisions.
+- Do not redistribute or bundle the CC BY-NC-SA weights in a distributed/commercial LLAA build without a separate license review and authorization. Preserve attribution, license, source URL, and required share-alike notices for any permitted derivative.
+- Do not upload patient images or training data to Hugging Face or any cloud service. Download checkpoints only as an explicit developer action, verify exact files, sizes, SHA-256 hashes, and model compatibility, then store locally for offline operation.
+- Treat PyTorch `.pth` files as untrusted serialized artifacts: load state dictionaries with restricted/weights-only loading where supported; never enable arbitrary pickle loading merely to make a checkpoint load. Verify the upstream model code and checkpoint key structure before inference.
+
+### Updated model evaluation order
+
+1. **U-Net segmentation weights** — first candidate based on the 2025 benchmark. Compare probability thresholding and centroid extraction against the authors' protocol; preserve probability maps for review.
+2. **Heatmap regression weights** — comparator for spatial probability outputs and centroid strategies.
+3. **SGR weights** — comparator for segmentation-guided coordinate regression; assess whether it improves robustness on difficult/low-contrast landmarks.
+4. **Coordinate regression weights** — baseline/comparator, not presumed best.
+5. **ROI detector weights** — evaluate crop proposals separately; manual ROI/crop review remains available.
+6. Compare each method on exactly the same patient-level held-out cases and crops. Report per-landmark localization error in mm, median/IQR, 2/3/5 mm success rates, failed/missing detections, laterality errors, and downstream angle error versus radiologist-adjudicated reference points. Keep the final test cohort untouched until model and preprocessing choices are frozen.
+
+### Integration gate
+
+Before adding checkpoint files to the repository or release package, fetch the exact Hugging Face repository tree and individual artifacts, record pinned revision and SHA-256, confirm all required model files exist, reproduce the reference preprocessing, and demonstrate crop-to-original coordinate round-trip tests. Do not infer the availability of checkpoint files from a model-card description alone.
