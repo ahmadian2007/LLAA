@@ -125,7 +125,7 @@ Pinned revisions are the inspected repository heads unless a release tag is expl
 | [Pittsburgh Automated CPAK](https://github.com/pitt-cic/Automated-CPAK-Measurement) | `c37c582f000c98da9573540a1b7f71d2f3793d57`; MIT | U-Net training pipeline, manual/model-assisted annotation, draggable landmark review, annotated export | **Adapt workflow and training ideas.** No trained checkpoint is committed; inference path is AWS/cloud-oriented and must not be used as-is |
 | [YouOnlyLiftOnce segmentation](https://github.com/YouOnlyLiftOnce/Bone-Segmentation-and-Knee-Alignment-Analysis) | `0a9c587362010589bc73670454b080f942a90beb`; no repository license found | U-Net bone segmentation and morphology-based HKA extraction; external checkpoint link | **Do not copy code or use checkpoint** until explicit license/permission is obtained. Dependencies are old (e.g. PyTorch 1.9.0) |
 | [RayEmb](https://github.com/Pragyanstha/rayemb) | `1b8efa7ba84e6bfff0f3b54cafe8a0130a3171cd`; MIT | Arbitrary X-ray landmark detection using 2D–3D correspondences, PnP/RANSAC and differentiable DRR | **Defer.** Primarily CT-to-X-ray registration, not the current 2D full-leg landmark problem; CUDA-oriented setup |
-| [Lee et al. 2024 code](https://doi.org/10.5281/zenodo.10838061) | Paper states code is publicly available for unrestricted access/use; exact archive license/revision not yet independently inspected | Detailed knee alignment segmentation and angular measurement pipeline | **High-priority follow-up inspection.** Verify archive contents, exact license, dependencies and formulas before reuse |
+| [Lee et al. 2024 code](https://doi.org/10.5281/zenodo.10838061) | Paper states code is publicly available for unrestricted access/use; exact archive license/revision not yet independently inspected | SegNet/VGG16-based bone-region segmentation and detailed anatomical landmark extraction; 404 development cases plus 30 external cases | **High-priority methodological reference.** Map its landmark definitions to LLAA; inspect archive contents, exact license and dependencies before code reuse |
 | [Automated-X-ray-Stitching](https://github.com/shivamd2502/Automated-X-ray-Stitching) | Revision previously inspected: `418a7b153e06219bbccd25cef3fd4ba49062c8db`; no declared license | SIFT/FLANN/RANSAC homography and feather blending; research comparator | **Do not copy code** without license. Use only as an independently implemented algorithm comparator |
 | [RegisteringImages](https://github.com/brianmanderson/RegisteringImages) | License not yet confirmed | DICOM Spatial Registration REG transform handling with SimpleITK | **Investigate further** for REG support; no code reuse until license and maintenance audit |
 | [BoneFinder](https://bone-finder.com/) | Research/non-commercial access requires application; commercial terms separate | Statistical shape-model bone contour and landmark placement | **Optional research/contact lead**, not an open-source dependency |
@@ -211,6 +211,18 @@ The MIT-licensed repository has reusable ideas for:
 However, its repository has no trained inference weights committed. Its cloud inference implementation accepts an image, splits it at the image midpoint, resizes each half to a fixed tensor size and calls an AWS-hosted endpoint. This is not suitable for LLAA's offline-first architecture and may be unreliable when the patient is not centered exactly at the image midpoint.
 
 The angle helper functions are useful as examples, not as a clinical reference implementation. LLAA should retain its own validated vector geometry and laterality-aware signed conventions.
+
+### 4.5a Lee et al. 2024 — strong landmark-definition reference, limited acquisition scope
+
+The paper's manual reference definitions are unusually close to LLAA's canonical landmarks: femoral head center, femoral intercondylar notch, tibial spine midpoint, distal femoral condyle endpoints, proximal tibial plateau endpoints, and mid-malleolar ankle center. Its automated method uses femoral-head circle fitting, segmentation-derived joint landmarks and bone surface-line endpoints. This is a valuable source for reviewing the exact LLAA landmark taxonomy and the distinction between the femoral notch, tibial spine midpoint and joint-line endpoints.
+
+The study analyzed 404 radiographs from one institution and 30 external radiographs from another. Critically, these were **single AP exposures**, not stitched multi-station studies. Cases with overlapping bones, metal, unclear bone outlines, severe osteoarthritis (K-L grade 4), intra-articular fracture and post-traumatic deformity were excluded from the relevant development cohort. Its performance therefore cannot be assumed for stitched images, hardware, severe deformity or difficult positioning.
+
+The reported external validation ICC range was 0.7126–0.9695. The code-availability statement says the source is publicly available for unrestricted access/use, but LLAA still needs to inspect the Zenodo archive itself for the exact license, revision, dependencies and file contents before copying code. The underlying dataset is not freely available and requires institutional approvals.
+
+References:
+- https://doi.org/10.1038/s41598-024-57887-1
+- https://doi.org/10.5281/zenodo.10838061
 
 ### 4.6 Candidates not suitable for direct reuse
 
