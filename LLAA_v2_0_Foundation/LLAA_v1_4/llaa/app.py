@@ -432,17 +432,17 @@ class MainWindow(QMainWindow):
                 b0=math.atan2(data[rb][1]-vertex[1],data[rb][0]-vertex[0])
                 delta=(b0-a0+math.pi)%(2*math.pi)-math.pi
                 mid=a0+delta/2
-                radius=36
+                radius=72 if result_key == 'JLCA_unsigned_deg' else 64
                 arc_pts=[]
                 for t in np.linspace(a0,a0+delta,32):
                     arc_pts.append([int(round(vertex[0]+radius*math.cos(t))),
                                     int(round(vertex[1]+radius*math.sin(t)))])
-                cv2.polylines(image,[np.asarray(arc_pts,np.int32)],False,color,4,cv2.LINE_AA)
+                cv2.polylines(image,[np.asarray(arc_pts,np.int32)],False,(255,255,255),8,cv2.LINE_AA)
                 label=f"{result_key.replace('_deg','')}: {vals[result_key]:.1f} deg"
-                lx=int(round(vertex[0]+(radius+27)*math.cos(mid)))
-                ly=int(round(vertex[1]+(radius+27)*math.sin(mid)))
-                cv2.putText(image,label,(lx,ly),cv2.FONT_HERSHEY_SIMPLEX,0.62,(0,0,0),4,cv2.LINE_AA)
-                cv2.putText(image,label,(lx,ly),cv2.FONT_HERSHEY_SIMPLEX,0.62,color,2,cv2.LINE_AA)
+                lx=int(round(vertex[0]+(radius+52)*math.cos(mid)))
+                ly=int(round(vertex[1]+(radius+52)*math.sin(mid)))
+                cv2.putText(image,label,(lx,ly),cv2.FONT_HERSHEY_SIMPLEX,1.05,(0,0,0),8,cv2.LINE_AA)
+                cv2.putText(image,label,(lx,ly),cv2.FONT_HERSHEY_SIMPLEX,1.05,(255,255,255),3,cv2.LINE_AA)
             for key, (x, y) in data.items():
                 x, y = int(round(x)), int(round(y))
                 cv2.circle(image, (x, y), 15, (0, 0, 0), 5, cv2.LINE_AA)
