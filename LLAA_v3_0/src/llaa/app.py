@@ -1217,23 +1217,23 @@ class MainWindow(QMainWindow):
     def show_ai_model_library(self):
         message = """
         <h3>LLAA pretrained research model library</h3>
-        <p><b>Integrated in this build</b></p>
+        <p><b>Integrated local research adapters</b></p>
         <ul>
-          <li><b>ETRO-MIT Lnd-Sgm (2025):</b> landmark probability maps and ROI detection.
-          LLAA can download and hash-verify its four checkpoints on first use. Research-only;
-          pretrained weights have CC BY-NC-SA 4.0 terms.</li>
+          <li><b>pitt-cic Automated-CPAK U-Net:</b> eight landmark heatmaps per leg (hip, femoral/tibial
+          knee references, ankle and four joint-line endpoints). The architecture and local adapter
+          are integrated, but the upstream repository does not publish pretrained weights. Select
+          a separately supplied checkpoint; confirm its license. DICOM frontal orientation is checked.
+          <a href="https://github.com/pitt-cic/Automated-CPAK-Measurement">Code and demo</a>.</li>
+          <li><b>ETRO-MIT SGR (2024):</b> hip, knee and ankle segmentation-guided coordinate regression,
+          ROI detection and femoral-diaphysis segmentation. Local provider and optional checkpoint
+          downloader are integrated. Pretrained weights are CC BY-NC-SA 4.0 (non-commercial research).
+          <a href="https://huggingface.co/samador7/sgr-lnd-det-v1">Weights</a> ·
+          <a href="https://github.com/ETRO-MIT/LowerLimbMalalignment-SGR">Code</a>.</li>
+          <li><b>ETRO-MIT Lnd-Sgm (2025):</b> landmark probability maps and ROI detection. LLAA can
+          download and hash-verify its four checkpoints. Pretrained weights are CC BY-NC-SA 4.0.</li>
           <li><b>YouOnlyLiftOnce U-Net:</b> femur/tibia contour masks. LLAA can retrieve an upstream
           checkpoint, convert its serialized PyTorch model once to a safe state dictionary, and
           cache it locally. Research-only.</li>
-        </ul>
-        <p><b>Public weights found; integration pending</b></p>
-        <ul>
-          <li><b>ETRO-MIT SGR (2024):</b> hip, knee and ankle landmark segmentation, heatmap,
-          coordinate-regression and SGR models, plus ROI detection and femoral-diaphysis segmentation.
-          Requires full-length bilateral input and coordinate-transform validation.
-          <a href="https://huggingface.co/samador7/sgr-lnd-det-v1">Weights</a> ·
-          <a href="https://github.com/ETRO-MIT/LowerLimbMalalignment-SGR">Code</a>.
-          Weight license: CC BY-NC-SA 4.0.</li>
         </ul>
         <p><b>Weights/code not publicly available for integration in this review</b></p>
         <ul>
