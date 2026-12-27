@@ -24,7 +24,7 @@ This document distinguishes **bone-contour segmentation**, **landmark heatmap se
 - LLAA status: adapter exists in `src/llaa/ai/etro_research.py`; architecture in `etro_unet.py`; setup instructions in `ETRO_MODEL_SETUP.md`. Weights are not bundled, are hash-checked locally, and predictions remain unapproved.
 - Important distinction: these are landmark heat/probability maps, not dense anatomical contours of the entire femur and tibia.
 
-## Candidate 2 — YouOnlyLiftOnce modified U-Net bone segmentation (integration in progress; permission confirmed)
+## Candidate 2 — YouOnlyLiftOnce modified U-Net bone segmentation (adapter and UI integrated; checkpoint validation pending)
 
 - Repository: https://github.com/YouOnlyLiftOnce/Bone-Segmentation-and-Knee-Alignment-Analysis
 - Model checkpoint referenced by upstream README: `exp_1_128x1024_dc_model.pth` (external SharePoint download).
@@ -33,7 +33,7 @@ This document distinguishes **bone-contour segmentation**, **landmark heatmap se
 - Reported internal test metrics in its README: Dice 0.972 and mIoU 0.980. These are author-reported results; the test-set composition and external generalization must be independently assessed.
 - Input: code/checkpoint naming indicates a 128 × 1024 long-leg image pipeline. It is not demonstrated for isolated short station exposures.
 - Compatibility: original environment uses PyTorch 1.9.0, torchvision 0.10.0, older NumPy/OpenCV/Pillow. The inference script calls CUDA directly and uses whole-model `torch.load`; this is not safe or compatible as-is with LLAA's Python 3.14/offline-first runtime. A safe state-dict export and an independently implemented adapter would be needed.
-- License: the public repository tree has no LICENSE file or explicit checkpoint license. Do not copy its code or redistribute/use its weights in LLAA until the authors grant written permission and clarify OAI data/model terms.
+- License/permission: the public repository has no LICENSE file. The user has confirmed complete permission from the rights holder for use, modification, and LLAA integration. Retain the written permission/provenance record and verify any third-party dataset restrictions before redistribution.
 - LLAA integration: a separate local adapter and U-Net architecture are being added. The adapter accepts only a safe `state_dict` checkpoint, uses no cloud calls, restores the masks to original source-pixel coordinates, and keeps outputs as unreviewed segmentation overlays. The upstream whole-model pickle is intentionally not loaded by the application.
 
 ## Candidate 3 — Raylytic / Tübingen full-leg segmentation and landmark pipeline
