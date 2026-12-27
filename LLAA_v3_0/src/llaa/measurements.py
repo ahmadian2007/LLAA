@@ -60,10 +60,15 @@ def calculate_side(points, spacing=None, side="Right", pixel_preview=False, cali
               "df_med","df_lat","tp_med","tp_lat")
     missing=[k for k in required if k not in points]
     raw={}
+    unreviewed=[]
     for key, value in points.items():
         if isinstance(value, Landmark):
             if value.status not in {ReviewStatus.ACCEPTED, ReviewStatus.EDITED}:
-                raise ValueError(f"{key} is not accepted; review the AI suggestion first.")
+                # An unreviewed suggestion blocks only measurements that depend
+                # on this landmark. It must not prevent unrelated, fully
+                # reviewed measurements from updating live.
+                unreviewed.append(key)
+                continue
             raw[key]=np.asarray(
                 value.pixel_coordinates if value.pixel_coordinates is not None
                 else (value.x, value.y), dtype=float
@@ -82,8 +87,9 @@ def calculate_side(points, spacing=None, side="Right", pixel_preview=False, cali
     else:
         raise ValueError("No PixelSpacing: pixel aspect ratio is unknown.")
 
-    out={"missing_landmarks":missing,
-         "blocked_reason": ("Incomplete core landmark set" if missing else None),
+    out={"missing_landmarks":[k for k in required if k not in raw],
+         "unreviewed_landmarks":sorted(unreviewed),
+         "blocked_reason": ("Incomplete core landmark set" if any(k not in raw for k in required) else None),
          "angle_geometry":"spacing_corrected" if corrected else "pixel_only_assumption"}
     side_factor=-1.0 if str(side).lower()=="right" else 1.0
 
@@ -173,6 +179,10 @@ def calculate_side(points, spacing=None, side="Right", pixel_preview=False, cali
         "Research preview only; not validated for clinical decisions.",
         "Confirm image-left/right corresponds to patient laterality before interpreting signed results."
     ]
+    if unreviewed:
+        out["quality_flags"].append(
+            "Unreviewed AI suggestions were excluded; only measurements with complete accepted landmark dependencies are shown."
+        )
     if not corrected:
         out["quality_flags"].append("Pixel-space only: pixel aspect ratio unknown; angle values may be geometrically distorted.")
     return out
