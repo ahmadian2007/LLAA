@@ -20,7 +20,11 @@ def test_sgr_maps_hip_and_ankle_with_their_own_rois():
     by_key = {item.key: item for item in suggestions}
     assert by_key["image_left.hip"].x == pytest.approx(200)
     assert by_key["image_left.hip"].y == pytest.approx(250)
-    # Ankle midpoint (200, 300) belongs to the ankle ROI, not the hip ROI.
+    # Preserve both ankle endpoints and the derived centre, all in the ankle ROI.
+    assert by_key["image_left.sgr_ankle_endpoint_a"].x == pytest.approx(739.0625)
+    assert by_key["image_left.sgr_ankle_endpoint_a"].y == pytest.approx(878.125)
+    assert by_key["image_left.sgr_ankle_endpoint_b"].x == pytest.approx(817.1875)
+    assert by_key["image_left.sgr_ankle_endpoint_b"].y == pytest.approx(956.25)
     assert by_key["image_left.ankle"].x == pytest.approx(778.125)
     assert by_key["image_left.ankle"].y == pytest.approx(917.1875)
 
