@@ -20,7 +20,8 @@ This is the initial v3.0 integrated foundation. It includes:
 - constrained feature-based two-or-more exposure sequential stitching with source-to-mosaic transforms, overlap masks and quality diagnostics;
 - click-to-place manual landmarks with source-pixel retention, calibration-aware local coordinates and JSON annotation export;
 - preliminary MAD and unsigned HKA included-angle preview, blocked on mosaics and unverified calibration;
-- optional offline ETRO ROI detection and region-specific U-Net landmark suggestions, with strict research-only acknowledgement and hash-verified user-supplied weights (no third-party weights bundled);
+- optional local ETRO ROI detection and region-specific U-Net landmark suggestions, with first-run Hugging Face weight download, SHA-256 verification, and research-only acknowledgement (weights are cached outside Git);
+- optional YouOnlyLiftOnce femur/tibia segmentation, with first-run upstream checkpoint retrieval, one-time explicitly confirmed pickle-to-state-dict conversion, and local-only inference;
 - a desktop GUI for loading, viewing, stitching, manual annotation, research inference and preliminary measurement preview.
 
 It is a development prototype, not a clinically validated medical device. Stitching and measurement outputs require radiologist review and independent clinical validation.
@@ -33,13 +34,11 @@ Create a virtual environment and install:
 py -3.14 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-pip install -e ".[dev,stitching]"
-# Optional, research-only AI inference (large PyTorch installation)
-pip install -e ".[ai-research]"
+pip install -e ".[dev,stitching,ai-research]"
 python -m llaa
 ```
 
-If a dependency does not yet publish a compatible Python 3.14 wheel for your Windows setup, use the project's documented supported interpreter rather than silently changing the launcher. SimpleITK is used for image geometry/resampling; the current feature matcher is an optional OpenCV component.
+The standard Windows launcher installs the optional AI research runtime (including PyTorch, TorchVision, OpenCV, and Hugging Face Hub) because these model integrations are part of the requested workflow. The first model run downloads only the model assets; no patient images are uploaded. Large checkpoint files are stored under the per-user LLAA model cache, not committed to Git. If a dependency does not yet publish a compatible Python 3.14 wheel for your Windows setup, use the project's documented supported interpreter rather than silently changing the launcher. SimpleITK is used for image geometry/resampling; the current feature matcher is an optional OpenCV component.
 
 ## License and external material
 
