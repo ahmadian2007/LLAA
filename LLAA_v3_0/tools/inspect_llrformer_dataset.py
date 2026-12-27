@@ -13,6 +13,8 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     root = args.root.expanduser().resolve()
+    if (root / "data" / "train").is_dir():
+        root = root / "data"
     split_dirs = {
         "train": root / "train" / "annotations",
         "validation": root / "val" / "annotations",
