@@ -231,7 +231,7 @@ class ImageView(QGraphicsView):
         self._press_position = None
         event.accept()
 
-    def show_array(self, pixels: np.ndarray, metadata=None, landmarks=None, rois=None, hip_radii=None, angle_values=None, show_annotations=True, preserve_view=True):
+    def show_array(self, pixels: np.ndarray, metadata=None, landmarks=None, rois=None, hip_radii=None, angle_values=None, segmentation_labels=None, show_annotations=True, preserve_view=True):
         metadata = metadata or {}
         hip_radii = hip_radii or {}
         angle_values = angle_values or {}
@@ -246,6 +246,18 @@ class ImageView(QGraphicsView):
         qimg = QImage(display.data, w, h, w, QImage.Format.Format_Grayscale8).copy()
         self.scene.clear()
         self.scene.addItem(QGraphicsPixmapItem(QPixmap.fromImage(qimg)))
+        if segmentation_labels is not None and np.shape(segmentation_labels) == display.shape:
+            overlay = np.zeros((h, w, 4), dtype=np.uint8)
+            labels = np.asarray(segmentation_labels)
+            overlay[labels == 1] = (0, 235, 110, 105)   # femur
+            overlay[labels == 2] = (255, 155, 0, 105)   # tibia
+            overlay_image = QImage(
+                overlay.data, w, h, 4 * w, QImage.Format.Format_RGBA8888
+            ).copy()
+            mask_item = QGraphicsPixmapItem(QPixmap.fromImage(overlay_image))
+            mask_item.setZValue(10)
+            mask_item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+            self.scene.addItem(mask_item)
         if rois:
             for joints in rois.values():
                 for box in joints.values():
@@ -649,6 +661,8 @@ class MainWindow(QMainWindow):
         self.mosaic: np.ndarray | None = None
         self.stitch_result = None
         self.etro_pipeline = None
+        self.bone_segmentation_pipeline = None
+        self.bone_segmentation_by_view: dict[str, np.ndarray] = {}
         self.ai_suggestions = []
         self.manual_landmarks: dict[str, dict[str, Landmark]] = {}
         self.current_view_id: str | None = None
@@ -763,6 +777,14 @@ class MainWindow(QMainWindow):
         self.show_annotations_checkbox.setChecked(True)
         self.show_annotations_checkbox.toggled.connect(self._show_current_view)
         layout.addWidget(self.show_annotations_checkbox)
+        self.show_bone_segmentation_checkbox = QCheckBox("Show AI femur / tibia segmentation overlay")
+        self.show_bone_segmentation_checkbox.setToolTip(
+            "Display unreviewed research masks only. Green = femur; orange = tibia. "
+            "These masks do not approve landmarks or measurements."
+        )
+        self.show_bone_segmentation_checkbox.setChecked(False)
+        self.show_bone_segmentation_checkbox.toggled.connect(self._show_current_view)
+        layout.addWidget(self.show_bone_segmentation_checkbox)
         self.annotation_mode = QCheckBox("Manual landmark placement (click image)")
         layout.addWidget(self.annotation_mode)
         edit_controls = QHBoxLayout()
@@ -849,6 +871,9 @@ class MainWindow(QMainWindow):
         stitch_action.triggered.connect(self.run_stitch)
         process_menu.addAction(stitch_action)
         ai_menu = self.menuBar().addMenu("&AI research")
+        bone_action = QAction("Run YouOnlyLiftOnce bone segmentation (research only)…", self)
+        bone_action.triggered.connect(self.run_bone_segmentation_research)
+        ai_menu.addAction(bone_action)
         etro_action = QAction("Run ETRO Lnd-Sgm (research only)…", self)
         etro_action.triggered.connect(self.run_etro_research)
         ai_menu.addAction(etro_action)
@@ -924,6 +949,8 @@ class MainWindow(QMainWindow):
         self.annotation_history.clear()
         self._pair_undo_boundaries.clear()
         self.ai_suggestions = []
+        self.bone_segmentation_by_view.clear()
+        self.show_bone_segmentation_checkbox.setChecked(False)
         self.current_rois = None
         if loaded:
             self.image_list.setCurrentRow(0)
@@ -1041,6 +1068,56 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Stitching failed", str(exc))
             self._log(f"STITCH FAILED: {exc}")
 
+    def run_bone_segmentation_research(self):
+        if len(self.images) != 1 or self.current_view_source is None or self.current_view_id == "mosaic":
+            QMessageBox.information(
+                self, "YouOnlyLiftOnce bone segmentation",
+                "This model expects one complete bilateral full-length AP radiograph. "
+                "Do not run it on separate proximal/middle/distal exposures or an LLAA mosaic.",
+            )
+            return
+        answer = QMessageBox.warning(
+            self,
+            "Research-only model",
+            "This pretrained model is being used for non-clinical research evaluation only. "
+            "Its masks are unreviewed suggestions, not validated measurements or a clinical result. "
+            "Continue on this local full-length image?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        weights_path, _ = QFileDialog.getOpenFileName(
+            self, "Select LLAA-compatible YouOnlyLiftOnce state-dict checkpoint", "",
+            "PyTorch state dict (*.pth *.pt);;All files (*)",
+        )
+        if not weights_path:
+            return
+        try:
+            from llaa.ai.bone_segmentation_research import YouOnlyLiftOnceResearchPipeline
+            self.bone_segmentation_pipeline = YouOnlyLiftOnceResearchPipeline(
+                weights_path, enable_research_only=True
+            )
+            result = self.bone_segmentation_pipeline.segment(self.current_view_source)
+            self.bone_segmentation_by_view[self.current_view_source.source_id] = result.labels
+            self.show_bone_segmentation_checkbox.setChecked(True)
+            self._show_current_view()
+            femur_pixels = int(np.count_nonzero(result.labels == 1))
+            tibia_pixels = int(np.count_nonzero(result.labels == 2))
+            self._log(
+                "YouOnlyLiftOnce research segmentation complete: "
+                f"femur_pixels={femur_pixels}; tibia_pixels={tibia_pixels}; "
+                f"metadata={result.metadata}. Masks remain unreviewed."
+            )
+            QMessageBox.information(
+                self, "Research segmentation complete",
+                "Femur and tibia masks were generated and shown as a separate overlay. "
+                "They have not been reviewed, approved, or used for measurements.",
+            )
+        except Exception as exc:
+            QMessageBox.critical(self, "Bone segmentation failed", str(exc))
+            self._log(f"YOULIFTONCE SEGMENTATION FAILED: {exc}")
+
     def run_etro_research(self):
         if len(self.images) != 1:
             QMessageBox.information(
@@ -1104,6 +1181,11 @@ class MainWindow(QMainWindow):
             rois=self.current_rois,
             hip_radii={key.split(".", 1)[1]: value for key, value in self.hip_radii.items() if key.startswith((self.current_view_id or "") + ".")},
             angle_values=self._current_angle_values(),
+            segmentation_labels=(
+                self.bone_segmentation_by_view.get(self.current_view_id)
+                if self.show_bone_segmentation_checkbox.isChecked() and self.current_view_id
+                else None
+            ),
             show_annotations=self.show_annotations_checkbox.isChecked(),
             preserve_view=preserve_view,
         )
