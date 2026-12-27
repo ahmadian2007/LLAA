@@ -21,7 +21,7 @@ This document distinguishes **bone-contour segmentation**, **landmark heatmap se
 - Reported result: optimized segmentation had median landmark error 1.21 mm (IQR 1.60 mm) in the paper's cross-validation evaluation. This is a research result on the authors' dataset, not a performance guarantee on LLAA images.
 - Input constraint: full-length frontal lower-limb radiographs, both legs visible; ROI detection and landmark models expect the upstream crop/resampling pipeline.
 - License: inference code Apache-2.0; pretrained weights CC BY-NC-SA 4.0. Research-only; upstream explicitly says not validated for clinical or commercial use. The weight license is non-commercial and share-alike.
-- LLAA status: adapter exists in `src/llaa/ai/etro_research.py`; architecture in `etro_unet.py`; setup instructions in `ETRO_MODEL_SETUP.md`. Weights are not bundled, are hash-checked locally, and predictions remain unapproved.
+- LLAA status: adapter exists in `src/llaa/ai/etro_research.py`; architecture in `etro_unet.py`; `src/llaa/ai/model_assets.py` now downloads the four required files from Hugging Face into the per-user model cache and verifies their SHA-256 hashes. The UI accepts either the model root or the `Weights` folder. Weights remain outside Git; predictions remain unapproved.
 - Important distinction: these are landmark heat/probability maps, not dense anatomical contours of the entire femur and tibia.
 
 ## Candidate 2 — ETRO-MIT SGR family (public pretrained weights; integration candidate)
@@ -43,9 +43,9 @@ This document distinguishes **bone-contour segmentation**, **landmark heatmap se
 - Data: OAI 12-month radiographs for training and OAI 36-month images for HKA validation, according to the repository README.
 - Reported internal test metrics in its README: Dice 0.972 and mIoU 0.980. These are author-reported results; the test-set composition and external generalization must be independently assessed.
 - Input: code/checkpoint naming indicates a 128 × 1024 long-leg image pipeline. It is not demonstrated for isolated short station exposures.
-- Compatibility: original environment uses PyTorch 1.9.0, torchvision 0.10.0, older NumPy/OpenCV/Pillow. The inference script calls CUDA directly and uses whole-model `torch.load`; this is not safe or compatible as-is with LLAA's Python 3.14/offline-first runtime. A safe state-dict export and an independently implemented adapter would be needed.
+- Compatibility: original environment uses PyTorch 1.9.0, torchvision 0.10.0, older NumPy/OpenCV/Pillow. The inference script calls CUDA directly and loads a whole-model pickle. LLAA's adapter uses a local CPU/CUDA device and a tensor-only state dict. The bundled compatibility definition in `third_party/youonlyliftonce/model.py` lets the one-time converter deserialize the trusted upstream checkpoint without requiring a separate clone.
 - License/permission: the public repository has no LICENSE file. The user has confirmed complete permission from the rights holder for use, modification, and LLAA integration. Retain the written permission/provenance record and verify any third-party dataset restrictions before redistribution.
-- LLAA integration: a separate local adapter and U-Net architecture are being added. The adapter accepts only a safe `state_dict` checkpoint, uses no cloud calls, restores the masks to original source-pixel coordinates, and keeps outputs as unreviewed segmentation overlays. The upstream whole-model pickle is intentionally not loaded by the application.
+- LLAA integration: the local adapter and U-Net architecture are integrated. On first use, LLAA attempts the provider's checkpoint download; if successful, it asks for explicit trust confirmation and converts the upstream serialized model once to a tensor-only state dict. Later inference uses `torch.load(weights_only=True)` only, no network access, restores masks to original source-pixel coordinates, and keeps outputs as unreviewed overlays. Large weights stay in the per-user model cache, not Git.
 
 ## Candidate 4 — Raylytic / Tübingen full-leg segmentation and landmark pipeline
 
@@ -72,12 +72,12 @@ This document distinguishes **bone-contour segmentation**, **landmark heatmap se
 - Record model/checkpoint SHA-256, preprocessing parameters, source image ID, software version, device, and inference errors.
 
 ### Phase B — validate dense bone segmentation
-- Obtain/export the authorized YouOnlyLiftOnce checkpoint as a tensor-only state dict.
+- Use the LLAA first-run setup to obtain the upstream YouOnlyLiftOnce checkpoint and convert it to a tensor-only state dict (or select an already downloaded provider checkpoint).
 - Test the local adapter on complete bilateral full-length AP images matching the training format; compare femur/tibia masks against radiologist-reviewed local labels.
 
 ### Phase C — integrate ETRO-MIT SGR
 - Implement the published ROI detector and region-specific landmark heads as a separate optional backend.
-- Download checkpoints only from the authors' Hugging Face repository after the user explicitly initiates a local download; pin revisions and record SHA-256 hashes.
+- Download checkpoints only from the authors' Hugging Face repository after the user explicitly initiates a local download; validate exact file SHA-256 hashes and keep model assets in the per-user cache.
 - Reproduce the authors' crop/resampling/intensity pipeline and invert every crop/resize transform back to the original source pixel coordinate system.
 - Keep SGR probability maps and coordinates as suggestions; require radiologist review before any landmark is accepted.
 - Verify no network download occurs during model construction/inference and test CPU-only operation.
