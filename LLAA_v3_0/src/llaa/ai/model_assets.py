@@ -126,7 +126,14 @@ def download_yol_checkpoint(destination: str | Path | None = None) -> Path:
     for url, filename in YOLO_UPSTREAM_URLS:
         target = folder / filename
         if target.is_file() and target.stat().st_size > 1024:
-            return target
+            with target.open("rb") as cached:
+                cached_signature = cached.read(4)
+            if cached_signature in (
+                b"PK\\x03\\x04", b"\\x80\\x02", b"\\x80\\x03",
+                b"\\x80\\x04", b"\\x80\\x05",
+            ):
+                return target
+            target.unlink()
         temporary = target.with_suffix(target.suffix + ".download")
         request = urllib.request.Request(
             url, headers={"User-Agent": "LLAA-research-model-setup/3.0"}
