@@ -2,6 +2,67 @@
 
 This is an optional, non-clinical research integration. The model card labels the pretrained weights **CC BY-NC-SA 4.0, research-only, not for diagnosis or clinical decisions**. Do not use the weights in a clinical workflow or redistribute them as part of LLAA.
 
+## Automatic setup (recommended)
+
+1. Install the optional research dependencies from the `LLAA_v3_0` directory:
+
+   ```powershell
+   py -3.14 -m pip install -e ".[ai-research]"
+   ```
+
+2. Open one complete bilateral full-length AP radiograph.
+3. Select **AI research → Run ETRO Lnd-Sgm (research only)** and accept the research/non-commercial warning.
+4. On first use, LLAA offers to download the four required checkpoints from the official Hugging Face model repository. They are stored outside the repository in:
+
+   ```
+   %LOCALAPPDATA%\\LLAA\\models\\etro-lnd-sgm\\Weights\\
+   ```
+
+5. LLAA verifies all four SHA-256 hashes before loading the models. The download is a one-time model-asset operation; patient images are never uploaded.
+
+You do not need to clone the ETRO repository, run its original downloader, or manually enter checkpoint paths.
+
+## Existing weights / manual location
+
+The model loader accepts either the folder containing `Weights` or the `Weights` folder itself. The expected files are:
+
+```text
+Weights/
+  ROI_Detection/
+    fll_detection_joints.pth
+  Segmentation/
+    Femur/
+      Best_Segmentation_Femur.pth
+    Knee/
+      Best_Segmentation_Knee.pth
+    Ankle/
+      Best_Segmentation_Ankle.pth
+```
+
+If automatic download is unavailable, choose the folder containing these files in the LLAA prompt. LLAA checks the expected hashes and rejects missing, mismatched, or wrong-model files.
+
+## Checkpoint SHA-256
+
+| Checkpoint | SHA-256 |
+|---|---|
+| ROI detector | `ac0e38e6a212f767e2b6b0521d8a689f179481af56c86e1acc1b31fe06a5612e` |
+| Femur segmentation | `9045440d39877231904500fa49265d3dd723b4cf7e850fbe6cf7587ce0a18173` |
+| Knee segmentation | `84ec3fa4fb88df535deaeaaffc32f86aa63f869a76af306b3fa9bb152ebba4bc` |
+| Ankle segmentation | `e3f9e7ebef6b2c0512ccd804c9b52673d8af71f17fb8ea483d42908d2b665d46` |
+
+## Model/input constraints and review
+
+- Run only on one complete bilateral frontal full-length lower-limb radiograph, not separate proximal/middle/distal stations and not an LLAA stitched mosaic.
+- The adapter uses the documented 1400×4200 ROI-detection input and 512×512 joint crops. Local acquisition compatibility still requires validation.
+- Outputs use model-specific landmark channel keys. They are not automatically mapped to LLAA's canonical landmarks, and no suggestion is accepted automatically.
+- The ETRO code is Apache-2.0; pretrained weights are CC BY-NC-SA 4.0. The non-commercial and share-alike terms apply to the weights.
+- The model is research-only and has not been validated on LLAA data or for clinical decisions.
+
+Upstream: https://github.com/ETRO-MIT/LowerLimbMalalignment-Lnd-Sgm
+Weights: https://huggingface.co/samador7/sgm-lnd-det-v1
+
+This is an optional, non-clinical research integration. The model card labels the pretrained weights **CC BY-NC-SA 4.0, research-only, not for diagnosis or clinical decisions**. Do not use the weights in a clinical workflow or redistribute them as part of LLAA.
+
 ## 1. Install the optional runtime
 
 From the `LLAA_v3_0` directory, in the Python 3.14 environment:
