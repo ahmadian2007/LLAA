@@ -26,7 +26,7 @@ This file records third-party components used or adapted by LLAA 3.0. Third-part
 - Source: https://github.com/ternaus/robot-surgery-segmentation
 - Inspected revision: `1d181572647a585477f142a2906b735246276715`
 - License: MIT; complete license text in `third_party/licenses/Ternaus_robot_surgery_segmentation_MIT.txt`.
-- Adapted component: convolution/ReLU and decoder-block structure used by the ETRO U-Net architecture adapter.
+- Adapted component: convolution/ReLU and decoder-block structure used by the ETRO Lnd-Sgm and SGR U-Net architecture adapters.
 - Changes: names and implementation are encapsulated in LLAA's model adapter; no upstream pretrained weights are included.
 
 ## Runtime dependencies
