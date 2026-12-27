@@ -1474,7 +1474,7 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             QMessageBox.critical(
                 self, "Invalid SGR weights folder",
-                "The selected folder does not contain all five expected SGR checkpoints.\\n\\n"
+                "The selected folder does not contain all five expected SGR checkpoints.\n\n"
                 f"{exc}",
             )
             return
