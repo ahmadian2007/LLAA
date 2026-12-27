@@ -40,9 +40,9 @@ From the LLAA project folder, with the optional research dependencies installed:
 
 ```powershell
 py -3.14 tools/convert_yol_checkpoint.py `
-  --input "C:\\path\\to\\exp_1_128x1024_dc_model.pth" `
-  --output "C:\\path\\to\\youonlyliftonce_llaa_state_dict.pth" `
-  --upstream-source-dir "C:\\path\\to\\Bone-Segmentation-and-Knee-Alignment-Analysis" `
+  --input "C:\path\to\exp_1_128x1024_dc_model.pth" `
+  --output "C:\path\to\youonlyliftonce_llaa_state_dict.pth" `
+  --upstream-source-dir "C:\path\to\Bone-Segmentation-and-Knee-Alignment-Analysis" `
   --trust-pickle
 ```
 
