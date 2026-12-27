@@ -131,7 +131,7 @@ class ETROResearchPipeline(LandmarkSuggestionProvider):
         *,
         enable_research_only: bool = False,
         device: str | None = None,
-        roi_score_threshold: float = 0.50,
+        roi_score_threshold: float = 0.05,
     ):
         if not enable_research_only:
             raise PermissionError(
@@ -209,15 +209,38 @@ class ETROResearchPipeline(LandmarkSuggestionProvider):
             "image_left": {}, "image_right": {}
         }
         for label, name in ROI_LABELS.items():
+            # Match the upstream detector's post-processing: TorchVision's
+            # default score floor (0.05), then retain its two highest-scoring
+            # detections for each class. The former LLAA 0.50 cutoff was much
+            # stricter than the released pipeline and could discard the
+            # contralateral hip even when the upstream detector had proposed it.
             candidates = sorted(grouped[label], key=lambda item: item[0], reverse=True)[:2]
             if len(candidates) != 2:
+                diagnostic = [
+                    round(float(score), 4) for score, _ in sorted(
+                        grouped[label], key=lambda item: item[0], reverse=True
+                    )[:6]
+                ]
                 raise RuntimeError(
-                    f"ROI detector returned {len(candidates)} valid {name} boxes; expected two. "
-                    "Do not run automatic landmark localization on an incomplete ROI set."
+                    f"ROI detector returned {len(candidates)} {name} boxes at score "
+                    f">={self.roi_score_threshold:.2f}; expected two. "
+                    f"Available top scores: {diagnostic}. "
+                    "No missing contralateral ROI was fabricated; automatic landmark "
+                    "localization was stopped."
                 )
             candidates.sort(key=lambda item: (item[1][0] + item[1][2]) / 2.0)
-            output["image_left"][name] = candidates[0][1]
-            output["image_right"][name] = candidates[1][1]
+            left_box, right_box = candidates[0][1], candidates[1][1]
+            image_width = source.pixels.shape[1]
+            left_center = (left_box[0] + left_box[2]) / 2.0
+            right_center = (right_box[0] + right_box[2]) / 2.0
+            if right_center - left_center < image_width * 0.10:
+                raise RuntimeError(
+                    f"Detected {name} boxes are not convincingly bilateral "
+                    f"(horizontal center separation {right_center - left_center:.1f}px). "
+                    "Review the ROI detector output; landmark localization was stopped."
+                )
+            output["image_left"][name] = left_box
+            output["image_right"][name] = right_box
         return output
 
     def _predict_roi(
