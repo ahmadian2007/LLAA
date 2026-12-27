@@ -1509,7 +1509,8 @@ class MainWindow(QMainWindow):
                 "Only hip centre and ankle midpoint use canonical keys; all points still require "
                 "radiologist review before calculations."
             )
-            self._log(f"SGR diagnostics: {self.sgr_pipeline.last_diagnostics}")
+            self._log(f"SGR ROI candidate/selection diagnostics: {self.sgr_pipeline.last_roi_diagnostics}")
+            self._log(f"SGR region inference diagnostics: {self.sgr_pipeline.last_diagnostics}")
             self._log(f"SGR model metadata: {self.sgr_pipeline.describe()}")
             if not suggestions:
                 QMessageBox.warning(
@@ -1623,7 +1624,8 @@ class MainWindow(QMainWindow):
                 f"Automatic landmark inference complete: {candidate_count} editable AI candidates. "
                 "They remain unreviewed and are not mapped to canonical calculation landmarks."
             )
-            self._log(f"ETRO region diagnostics: {self.etro_pipeline.last_diagnostics}")
+            self._log(f"ETRO ROI candidate/selection diagnostics: {self.etro_pipeline.last_roi_diagnostics}")
+            self._log(f"ETRO region inference diagnostics: {self.etro_pipeline.last_diagnostics}")
             self._log(
                 "Mapping limitation: ETRO Lnd-Sgm channel outputs are displayed as editable "
                 "AI candidates only. They are not substituted for LLAA hip/knee/shaft/joint-line "
