@@ -1,5 +1,60 @@
 # YouOnlyLiftOnce bone segmentation — LLAA setup
 
+This optional backend is for local, non-clinical research evaluation only. The user has confirmed permission for LLAA to use, modify, and integrate the upstream code/model.
+
+## Automatic setup (recommended)
+
+1. Install the optional research dependencies from `LLAA_v3_0`:
+
+   ```powershell
+   py -3.14 -m pip install -e ".[ai-research,dev]"
+   ```
+
+2. Open one complete bilateral frontal full-length radiograph.
+3. Select **AI research → Run YouOnlyLiftOnce bone segmentation (research only)**.
+4. On first use, LLAA attempts to obtain the upstream checkpoint from the provider's SharePoint link and stores it in:
+
+   ```
+   %LOCALAPPDATA%\\LLAA\\models\\youonlyliftonce\\
+   ```
+
+5. The upstream checkpoint is a serialized PyTorch model, not a tensor-only state dictionary. LLAA asks for explicit confirmation before its one-time converter deserializes this trusted provider file. Conversion uses the bundled, permission-cleared `third_party/youonlyliftonce/model.py` and writes a tensor-only checkpoint named `youonlyliftonce_llaa_state_dict.pth`.
+6. Subsequent runs load the converted state dictionary with `weights_only=True`; no pickle deserialization or network access is used during inference.
+
+If the SharePoint link is unavailable, the application lets you select the original upstream `.pth` file from disk. You do not need to clone the upstream repository or locate its `model.py` separately. You may also place an already converted state dictionary at the path above.
+
+## What it predicts
+
+The modified U-Net predicts three classes:
+
+| Class | Meaning |
+|---|---|
+| 0 | Background |
+| 1 | Femur |
+| 2 | Tibia |
+
+LLAA displays class 1 in green and class 2 in orange. It does not derive or approve landmarks, calculate angles, or authorize stitching.
+
+## Input limitations
+
+- Use one complete bilateral, frontal long-leg radiograph matching the source project's training format.
+- Do not use isolated proximal/middle/distal station exposures, a stitched mosaic, or a unilateral crop.
+- The upstream preprocessing resizes the full image to 256 px wide, splits it into two 128 px unilateral halves, flips the second half horizontally, pads vertically to 1024 px, and applies CLAHE (clip limit 1.0, 8×8 tiles).
+- LLAA restores the predicted labels to the original source pixel grid using nearest-neighbour interpolation and records preprocessing/checkpoint metadata.
+- If the resized height would exceed 1024 px, LLAA refuses to crop the anatomy.
+
+## Security and checkpoint provenance
+
+The original upstream inference script calls `torch.load` on a whole-model pickle. Loading a pickle can execute embedded Python code. LLAA never does this during ordinary inference. The one-time conversion tool requires the application's explicit confirmation and uses only the official provider checkpoint. Do not convert files from untrusted sources.
+
+The converted checkpoint SHA-256, source image ID/name, input dimensions, preprocessing parameters, class map, device, and coordinate frame are recorded in the inference metadata/log. The original source image is unchanged.
+
+## Research validation
+
+The upstream README reports test Dice 0.972 and mIoU 0.980. These are author-reported results on the upstream test set, not LLAA performance estimates. Compare masks against radiologist-reviewed local labels using patient-level held-out cases and report per-bone Dice/IoU, boundary distance, failure rate, and performance by image type, hardware, and acquisition protocol. This integration is not clinically validated.
+
+Upstream repository: https://github.com/YouOnlyLiftOnce/Bone-Segmentation-and-Knee-Alignment-Analysis
+
 This optional backend is for local, non-clinical research evaluation only.
 
 ## What it predicts
