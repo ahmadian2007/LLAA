@@ -83,6 +83,7 @@ def calculate_side(points, spacing=None, side="Right", pixel_preview=False, cali
         raise ValueError("No PixelSpacing: pixel aspect ratio is unknown.")
 
     out={"missing_landmarks":missing,
+         "blocked_reason": ("Incomplete core landmark set" if missing else None),
          "angle_geometry":"spacing_corrected" if corrected else "pixel_only_assumption"}
     side_factor=-1.0 if str(side).lower()=="right" else 1.0
 
