@@ -397,7 +397,6 @@ def stitch_sequence(images: list[SourceImage]) -> StitchResult:
     # and makes each failed transition explicit.
     global_matrices = [np.eye(3, dtype=float)]
     pair_diagnostics = []
-    pair_transforms = []
     for index in range(1, len(images)):
         pair = stitch_pair(images[index - 1], images[index])
         pair_diagnostics.append(dict(pair.diagnostics))
@@ -416,17 +415,16 @@ def stitch_sequence(images: list[SourceImage]) -> StitchResult:
         moving_to_pair = _homogeneous(np.asarray(moving_transform.matrix_source_to_mosaic))
         moving_to_base = np.linalg.inv(base_to_pair) @ moving_to_pair
         global_matrices.append(global_matrices[-1] @ moving_to_base)
-        pair_transforms.append((base_transform, moving_transform))
 
     # Determine one final canvas from every original image's composed transform.
     all_corners = []
-    for image, matrix in zip(images, global_matrices):
+    for image, global_matrix in zip(images, global_matrices):
         rows, cols = image.pixels.shape
         corners = np.array(
             [[0, 0], [cols - 1, 0], [cols - 1, rows - 1], [0, rows - 1]],
             dtype=np.float32,
         ).reshape(-1, 1, 2)
-        all_corners.append(cv2.transform(corners, global_matrices[images.index(image)][:2]).reshape(-1, 2))
+        all_corners.append(cv2.transform(corners, global_matrix[:2]).reshape(-1, 2))
     stacked = np.vstack(all_corners)
     min_xy = np.floor(stacked.min(axis=0)).astype(int)
     max_xy = np.ceil(stacked.max(axis=0)).astype(int)
