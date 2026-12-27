@@ -9,8 +9,9 @@ This document distinguishes **bone-contour segmentation**, **landmark heatmap se
 1. Keep the existing ETRO-MIT Lnd-Sgm adapter as the first available research comparator. It is already wired into LLAA under **AI research → Run ETRO Lnd-Sgm (research only)**.
 2. Do not treat ETRO's landmark probability maps as femur/tibia bone masks. They are small landmark-target probability maps.
 3. Do not run the ETRO full-length pipeline on individual proximal/middle/distal station exposures or on an LLAA mosaic. Its published input is a frontal full-length lower-limb radiograph with both legs visible.
-4. The YouOnlyLiftOnce modified U-Net is now being integrated as an optional local research-only femur/tibia segmentation backend after the user confirmed permission to use, modify, and integrate the model and code. Its checkpoint is not bundled; use a state-dict export and preserve local checkpoint provenance.
-5. For station ordering on separate exposures, none of the reviewed pretrained models is demonstrated to classify isolated proximal, middle, and distal stations reliably. A station-specific dataset and validation set will be required.
+4. The pitt-cic Automated-CPAK U-Net architecture is integrated as an optional local eight-landmark provider; its upstream repository does not include a pretrained checkpoint, so checkpoint provenance and licensing must be verified separately.
+5. The YouOnlyLiftOnce modified U-Net is integrated as an optional local research-only femur/tibia segmentation backend after the user confirmed permission to use, modify, and integrate the model and code. Its checkpoint is not bundled; use a state-dict export and preserve local checkpoint provenance.
+6. For station ordering on separate exposures, none of the reviewed pretrained models is demonstrated to classify isolated proximal, middle, and distal stations reliably. A station-specific dataset and validation set will be required.
 
 ## Candidate 1 — ETRO-MIT lower-limb landmark segmentation (already integrated)
 
@@ -42,7 +43,17 @@ The upstream SGR pipeline returns a femoral-head centre, five knee outputs (two 
 
 LLAA therefore maps only the upstream femoral-head centre to the canonical `hip` key and the midpoint of the two ankle endpoints to canonical `ankle`. Knee and diaphysis outputs remain editable provider-specific suggestions. They are never duplicated into both `femoral_knee` and `tibial_knee`, and are never silently assigned to `df_med`, `df_lat`, `tp_med`, `tp_lat`, or shaft landmarks. All outputs have `SUGGESTED` review status and must be reviewed/edited before they can participate in calculations.
 
-## Candidate 3 — YouOnlyLiftOnce modified U-Net bone segmentation (adapter and UI integrated; checkpoint validation pending)
+## Candidate 3 — pitt-cic Automated-CPAK eight-landmark U-Net (adapter integrated; checkpoint unavailable)
+
+- Repository: https://github.com/pitt-cic/Automated-CPAK-Measurement
+- Task: U-Net heatmap regression for eight landmarks per leg: femoral head centre, femoral knee centre, tibial knee centre, ankle centre, and four medial/lateral femoral/tibial joint-line endpoints.
+- Dataset and reported results: the README reports training on more than 300 manually annotated OAI long-leg radiographs, approximately 1.8 mm mean keypoint error, and less than 1° MAE for LDFA/MPTA. These are author-reported claims; the checked-in evaluation script scales pixel errors using assumed average image dimensions rather than each DICOM's physical spacing, and does not reproduce the reported angle MAE.
+- Input: each leg is cropped from one bilateral frontal radiograph, resized to 384 × 2688, left leg flipped for orientation normalization, converted to grayscale and divided by 255. The model emits eight heatmaps at half resolution; upstream inference uses hard argmax.
+- License: repository source code MIT. No pretrained checkpoint is tracked in the upstream repository's model directories; a separate weights license and training-data permission must be confirmed before using any externally supplied checkpoint.
+- LLAA integration: `src/llaa/ai/cpak_research.py` reproduces the upstream U-Net graph and local inference pipeline. The UI offers CPAK as a separate Auto-place provider and loads a user-selected checkpoint using `torch.load(weights_only=True)`; no cloud API or automatic download is used. It maps the eight points to LLAA canonical keys as unreviewed suggestions, records checkpoint SHA-256, rejects odd-width input and checks DICOM ImageOrientationPatient against the expected frontal laterality. The DICOM-aware display transform is a deliberate preprocessing approximation, not verified parity with upstream OAI PNGs.
+- Validation status: coordinate mapping and orientation safeguards have unit tests; no checkpoint was available for strict state-dict loading or inference validation. Do not treat the reported accuracy as transferable to LLAA images.
+
+## Candidate 4 — YouOnlyLiftOnce modified U-Net bone segmentation (adapter and UI integrated; checkpoint validation pending)
 
 - Repository: https://github.com/YouOnlyLiftOnce/Bone-Segmentation-and-Knee-Alignment-Analysis
 - Model checkpoint referenced by upstream README: `exp_1_128x1024_dc_model.pth` (SharePoint link currently access-denied on verification). The upstream GitHub repository also commits an alternate `exp_1_128x1024_dc_b=8_model.pth` checkpoint, which LLAA uses as a fallback and records distinctly in provenance.
@@ -54,7 +65,7 @@ LLAA therefore maps only the upstream femoral-head centre to the canonical `hip`
 - License/permission: the public repository has no LICENSE file. The user has confirmed complete permission from the rights holder for use, modification, and LLAA integration. Retain the written permission/provenance record and verify any third-party dataset restrictions before redistribution.
 - LLAA integration: the local adapter and U-Net architecture are integrated. On first use, LLAA attempts the provider's checkpoint download; if successful, it asks for explicit trust confirmation and converts the upstream serialized model once to a tensor-only state dict. Later inference uses `torch.load(weights_only=True)` only, no network access, restores masks to original source-pixel coordinates, and keeps outputs as unreviewed overlays. Large weights stay in the per-user model cache, not Git.
 
-## Candidate 4 — Raylytic / Tübingen full-leg segmentation and landmark pipeline
+## Candidate 5 — Raylytic / Tübingen full-leg segmentation and landmark pipeline
 
 - Paper: Erne et al., *Automated Artificial Intelligence-Based Assessment of Lower Limb Alignment Validated on Weight-Bearing Pre- and Postoperative Full-Leg Radiographs*, Diagnostics 2022, DOI: 10.3390/diagnostics12112679.
 - Task: Mask R-CNN segmentation of femur, fibula, tibia, talus and implants; region-specific U-Net landmark models.
@@ -62,7 +73,7 @@ LLAA therefore maps only the upstream femoral-head centre to the canonical `hip`
 - Public weights/code: no downloadable model weights or implementation identified in the reviewed public article/repository search.
 - Recommendation: a strong research reference and potential author-contact candidate, but not currently an installable model.
 
-## Candidate 5 — SKELEX musculoskeletal X-ray foundation model
+## Candidate 6 — SKELEX musculoskeletal X-ray foundation model
 
 - Code: https://github.com/skhoha/SKELEX
 - Weights: https://huggingface.co/skhoha/SKELEX
