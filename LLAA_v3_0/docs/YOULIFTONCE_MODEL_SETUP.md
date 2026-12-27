@@ -29,9 +29,23 @@ The modified U-Net predicts three classes:
 
 | Class | Meaning |
 |---|---|
+**Upstream checkpoint channel order** (as reconstructed from its mask-generation and Dataset code):
+
+| Provider output channel | Meaning |
+|---|---|
+| 0 | Tibia |
+| 1 | Femur |
+| 2 | Background |
+
+LLAA explicitly remaps these to its own overlay encoding:
+
+| LLAA overlay label | Meaning |
+|---|---|
 | 0 | Background |
 | 1 | Femur |
 | 2 | Tibia |
+
+This distinction matters: the upstream `train.py` contains a contradictory inline comment about the class order. The actual `json2mask.py` writes blue-background/green-femur/red-tibia masks with OpenCV, and `dataset.py` loads them through PIL as RGB. That makes the trained channel order 0=tibia, 1=femur, 2=background. LLAA follows the data-generation path, not the contradictory comment.
 
 LLAA displays class 1 in green and class 2 in orange. It does not derive or approve landmarks, calculate angles, or authorize stitching.
 
