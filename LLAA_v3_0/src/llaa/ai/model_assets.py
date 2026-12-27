@@ -99,8 +99,8 @@ def download_etro_weights(destination: str | Path | None = None) -> dict[str, Pa
         from huggingface_hub import snapshot_download
     except ImportError as exc:
         raise RuntimeError(
-            "The optional Hugging Face downloader is missing. Install LLAA with "
-            'The optional Hugging Face downloader is missing. Install LLAA with the ai-research extra: py -3.14 -m pip install -e ".[ai-research]".'
+            'The optional Hugging Face downloader is missing. Install LLAA with the '
+            'ai-research extra: py -3.14 -m pip install -e ".[ai-research]".'
         ) from exc
     snapshot_download(
         repo_id=ETRO_REPO_ID,
