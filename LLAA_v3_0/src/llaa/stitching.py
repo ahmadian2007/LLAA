@@ -174,10 +174,220 @@ def stitch_pair(
     )
 
 
+
+
+def _patient_plane_geometry_available(images: list[SourceImage]) -> bool:
+    """Return whether every exposure has enough DICOM geometry for direct mapping."""
+    return all(
+        image.geometry.has_patient_plane()
+        and image.geometry.pixel_spacing is not None
+        and image.geometry.frame_of_reference_uid
+        for image in images
+    )
+
+
+def _stitch_sequence_from_patient_geometry(
+    images: list[SourceImage],
+    *,
+    min_adjacent_overlap_ratio: float = 0.02,
+    min_new_coverage_ratio: float = 0.01,
+    max_orientation_difference_deg: float = 1.0,
+    max_plane_separation_mm: float = 5.0,
+) -> StitchResult:
+    """Build a common mosaic from DICOM patient-plane coordinates.
+
+    This avoids feature matching entirely when all exposures share a DICOM
+    FrameOfReferenceUID and compatible ImagePosition/Orientation/PixelSpacing.
+    Pixel coordinates are mapped through patient-space millimetres into the
+    first exposure's pixel basis. No deformable or projective transform is used.
+    """
+    if cv2 is None:
+        raise RuntimeError("Install the stitching extra: pip install -e '.[stitching]'.")
+
+    reference = images[0]
+    ref_geometry = reference.geometry
+    ref_spacing = np.asarray(ref_geometry.pixel_spacing, dtype=float)
+    ref_position = np.asarray(ref_geometry.image_position_patient, dtype=float)
+    ref_orientation = np.asarray(ref_geometry.image_orientation_patient, dtype=float)
+    ref_u = ref_orientation[:3]
+    ref_v = ref_orientation[3:]
+    ref_normal = np.cross(ref_u, ref_v)
+    ref_normal /= np.linalg.norm(ref_normal)
+    ref_col_spacing, ref_row_spacing = float(ref_spacing[1]), float(ref_spacing[0])
+
+    if ref_col_spacing <= 0 or ref_row_spacing <= 0:
+        raise RuntimeError("DICOM PixelSpacing must be positive for physical-geometry stitching.")
+
+    frame_uid = ref_geometry.frame_of_reference_uid
+    source_matrices: list[np.ndarray] = []
+    orientation_tolerance = math.cos(math.radians(max_orientation_difference_deg))
+
+    for image in images:
+        geometry = image.geometry
+        if geometry.frame_of_reference_uid != frame_uid:
+            raise RuntimeError(
+                "DICOM geometry stitching requires one shared FrameOfReferenceUID; "
+                "the exposures belong to different or unspecified patient coordinate frames."
+            )
+        spacing = np.asarray(geometry.pixel_spacing, dtype=float)
+        position = np.asarray(geometry.image_position_patient, dtype=float)
+        orientation = np.asarray(geometry.image_orientation_patient, dtype=float)
+        if np.any(spacing <= 0):
+            raise RuntimeError(f"{image.path.name}: DICOM PixelSpacing is not positive.")
+        u, v = orientation[:3], orientation[3:]
+        normal = np.cross(u, v)
+        normal_norm = float(np.linalg.norm(normal))
+        if normal_norm <= 1e-8:
+            raise RuntimeError(f"{image.path.name}: invalid ImageOrientationPatient.")
+        normal /= normal_norm
+        if (
+            abs(float(np.dot(u, ref_u))) < orientation_tolerance
+            or abs(float(np.dot(v, ref_v))) < orientation_tolerance
+            or abs(float(np.dot(normal, ref_normal))) < orientation_tolerance
+        ):
+            raise RuntimeError(
+                f"{image.path.name}: image orientation differs by more than "
+                f"{max_orientation_difference_deg:.1f}° from the reference exposure."
+            )
+        plane_distance = abs(float(np.dot(position - ref_position, ref_normal)))
+        if plane_distance > max_plane_separation_mm:
+            raise RuntimeError(
+                f"{image.path.name}: patient-plane separation is {plane_distance:.1f} mm "
+                f"(limit {max_plane_separation_mm:.1f} mm)."
+            )
+
+        # DICOM: IPP is the centre of pixel (row=0, column=0).
+        # x is column, y is row. The first IOP triplet is the direction of
+        # increasing column; the second is the direction of increasing row.
+        delta = position - ref_position
+        matrix = np.array([
+            [
+                spacing[1] * float(np.dot(u, ref_u)) / ref_col_spacing,
+                spacing[0] * float(np.dot(v, ref_u)) / ref_col_spacing,
+                float(np.dot(delta, ref_u)) / ref_col_spacing,
+            ],
+            [
+                spacing[1] * float(np.dot(u, ref_v)) / ref_row_spacing,
+                spacing[0] * float(np.dot(v, ref_v)) / ref_row_spacing,
+                float(np.dot(delta, ref_v)) / ref_row_spacing,
+            ],
+        ], dtype=float)
+        source_matrices.append(matrix)
+
+    all_corners = []
+    for image, matrix in zip(images, source_matrices):
+        rows, cols = image.pixels.shape
+        corners = np.array(
+            [[0, 0], [cols - 1, 0], [cols - 1, rows - 1], [0, rows - 1]],
+            dtype=np.float32,
+        ).reshape(-1, 1, 2)
+        all_corners.append(cv2.transform(corners, matrix).reshape(-1, 2))
+    stacked_corners = np.vstack(all_corners)
+    min_xy = np.floor(stacked_corners.min(axis=0)).astype(int)
+    max_xy = np.ceil(stacked_corners.max(axis=0)).astype(int)
+    out_w, out_h = (max_xy - min_xy + 1).tolist()
+    total_source_pixels = sum(int(image.pixels.size) for image in images)
+    if out_w <= 0 or out_h <= 0 or out_w * out_h > 6 * total_source_pixels:
+        raise RuntimeError("DICOM geometry produced an implausible mosaic canvas.")
+
+    offset = np.array([
+        [1.0, 0.0, -float(min_xy[0])],
+        [0.0, 1.0, -float(min_xy[1])],
+        [0.0, 0.0, 1.0],
+    ])
+    shifted_matrices = [offset @ _homogeneous(matrix) for matrix in source_matrices]
+
+    mosaic = np.zeros((out_h, out_w), dtype=np.float32)
+    occupied = np.zeros((out_h, out_w), dtype=bool)
+    transforms: list[ImageTransform] = []
+    per_image_masks: list[np.ndarray] = []
+    for image, shifted in zip(images, shifted_matrices):
+        support = (
+            np.ones(image.pixels.shape, dtype=np.uint8)
+            if image.valid_mask is None
+            else image.valid_mask.astype(np.uint8)
+        )
+        warped = cv2.warpAffine(
+            image.pixels.astype(np.float32), shifted[:2], (out_w, out_h),
+            flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0,
+        )
+        warped_mask = cv2.warpAffine(
+            support, shifted[:2], (out_w, out_h),
+            flags=cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=0,
+        ) > 0
+        # Keep earlier acquisition pixels in overlap. This avoids blending
+        # away a registration discrepancy and gives deterministic seam ownership.
+        take = warped_mask & ~occupied
+        mosaic[take] = warped[take]
+        occupied |= warped_mask
+        per_image_masks.append(warped_mask)
+        transforms.append(ImageTransform(
+            image.source_id,
+            tuple(tuple(float(v) for v in row) for row in shifted[:2]),
+            "dicom_patient_plane_geometry",
+            True, 0, 0.0, float(math.sqrt(abs(np.linalg.det(shifted[:2, :2])))),
+            float(math.degrees(math.atan2(shifted[1, 0], shifted[0, 0]))),
+            "Mapped from ImagePositionPatient, ImageOrientationPatient and PixelSpacing; "
+            "requires independent DICOM geometry and calibration validation.",
+        ))
+
+    pair_diagnostics = []
+    for index in range(1, len(images)):
+        previous_mask = per_image_masks[index - 1]
+        current_mask = per_image_masks[index]
+        overlap_pixels = int(np.logical_and(previous_mask, current_mask).sum())
+        smaller_area = max(min(int(previous_mask.sum()), int(current_mask.sum())), 1)
+        overlap_ratio = overlap_pixels / smaller_area
+        new_pixels = int(np.logical_and(current_mask, ~occupied_before[index]).sum()) if False else 0
+        # New coverage is measured against all earlier exposures, not just
+        # the immediately preceding one.
+        earlier_union = np.logical_or.reduce(per_image_masks[:index])
+        new_coverage_ratio = float(np.logical_and(current_mask, ~earlier_union).sum()) / max(
+            int(current_mask.sum()), 1
+        )
+        pair_ok = (
+            overlap_ratio >= min_adjacent_overlap_ratio
+            and new_coverage_ratio >= min_new_coverage_ratio
+        )
+        pair_diagnostics.append({
+            "base_source_id": images[index - 1].source_id,
+            "moving_source_id": images[index].source_id,
+            "overlap_pixels": overlap_pixels,
+            "overlap_ratio_of_smaller_valid_image": overlap_ratio,
+            "new_coverage_ratio_of_moving_image": new_coverage_ratio,
+            "accepted": pair_ok,
+            "registration_method": "dicom_patient_plane_geometry",
+        })
+        if not pair_ok:
+            raise RuntimeError(
+                f"DICOM geometry check failed between exposures {index} and {index + 1}: "
+                f"overlap={overlap_ratio:.3f}, new coverage={new_coverage_ratio:.3f}. "
+                "Check acquisition order, patient positioning and DICOM geometry."
+            )
+
+    return StitchResult(
+        mosaic, occupied, transforms, True,
+        {
+            "registration_method": "dicom_patient_plane_geometry",
+            "pair_diagnostics": pair_diagnostics,
+            "source_count": len(images),
+            "transformed_source_ids": [image.source_id for image in images],
+            "measurement_geometry_verified": False,
+            "physical_geometry_source": "DICOM patient-plane metadata",
+            "note": (
+                "Geometric placement used DICOM patient coordinates. This does not by itself "
+                "validate detector calibration, projection consistency, image quality or clinical measurement suitability."
+            ),
+        },
+    )
+
+
 def stitch_sequence(images: list[SourceImage]) -> StitchResult:
     """Sequentially stitch two or more exposures and compose source transforms."""
     if len(images) < 2:
         raise ValueError("At least two exposures are required.")
+    if _patient_plane_geometry_available(images):
+        return _stitch_sequence_from_patient_geometry(images)
     if len(images) == 2:
         pair = stitch_pair(images[0], images[1])
         pair.diagnostics = {
