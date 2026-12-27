@@ -32,7 +32,10 @@ def select_bilateral_rois(
         raise ValueError("Invalid source image dimensions.")
 
     side_options: dict[str, list[tuple[float, dict[str, tuple[float, float, float, float]]]]] = {}
-    diagnostics: dict = {"candidate_counts": {}, "selected": {}, "rejections": []}
+    diagnostics: dict = {
+        "candidate_counts": {}, "candidate_boxes": {}, "selected": {}, "rejections": [],
+        "selection_policy": "bilateral_joint_anatomical_order",
+    }
 
     for side, is_left in (("image_left", True), ("image_right", False)):
         pools = {}
@@ -54,6 +57,17 @@ def select_bilateral_rois(
             valid.sort(key=lambda item: item[0], reverse=True)
             pools[region] = valid[:max_candidates_per_side]
             diagnostics["candidate_counts"][f"{side}.{region}"] = len(valid)
+            diagnostics["candidate_boxes"][f"{side}.{region}"] = [
+                {
+                    "score": round(score, 6),
+                    "xyxy_source_pixels": [round(v, 2) for v in box],
+                    "center_xy": [
+                        round((box[0] + box[2]) / 2.0, 2),
+                        round((box[1] + box[3]) / 2.0, 2),
+                    ],
+                }
+                for score, box in valid
+            ]
 
         if any(not pools[region] for region in REGIONS):
             side_options[side] = []
@@ -110,6 +124,9 @@ def select_bilateral_rois(
             region: {
                 "xyxy": [round(v, 2) for v in box],
                 "center_y": round((box[1] + box[3]) / 2.0, 2),
+                "center_x": round((box[0] + box[2]) / 2.0, 2),
+                "width": round(box[2] - box[0], 2),
+                "height": round(box[3] - box[1], 2),
             }
             for region, box in selected[side].items()
         }
