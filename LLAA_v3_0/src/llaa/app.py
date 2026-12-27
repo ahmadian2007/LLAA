@@ -917,7 +917,8 @@ class MainWindow(QMainWindow):
             except Exception as exc:
                 self._log(f"FAILED {Path(path).name}: {exc}")
         # SeriesNumber and file-dialog order are not reliable anatomical ordering.
-        # Ask the operator to assign every exposure from proximal to distal.
+        # A cancelled prompt must never silently authorize a stitch in arbitrary order.
+        self.image_order_confirmed = len(loaded) <= 1
         if len(loaded) > 1:
             remaining = list(loaded)
             ordered = []
@@ -945,6 +946,7 @@ class MainWindow(QMainWindow):
                 ordered.append(remaining.pop(selected_index))
             if ordered:
                 loaded = ordered
+                self.image_order_confirmed = True
                 self._log("Operator-confirmed anatomical order (top → bottom): " +
                           " → ".join(image.path.name for image in loaded))
         self.images = loaded
@@ -1118,6 +1120,13 @@ class MainWindow(QMainWindow):
         dialog.exec()
 
     def run_stitch(self):
+        if not getattr(self, "image_order_confirmed", False):
+            QMessageBox.warning(
+                self, "Confirm exposure order",
+                "Stitching is disabled because anatomical ordering was cancelled. "
+                "Reopen the exposures and confirm their proximal-to-distal order first.",
+            )
+            return
         if len(self.images) < 2:
             QMessageBox.information(self, "Stitching", "Load at least two exposures and confirm their anatomical top-to-bottom order.")
             return
