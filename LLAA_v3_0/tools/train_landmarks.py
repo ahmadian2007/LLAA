@@ -193,8 +193,19 @@ def main():
     model.load_state_dict(best_state)
     test_metrics = run_epoch(model, test_loader, None, torch, device, False)
     args.output.parent.mkdir(parents=True, exist_ok=True)
+    image_provenance = []
+    for row in records:
+        _pixels, geometry = load_grayscale(row["_image_path"])
+        image_provenance.append({
+            "image_sha256": row["_image_sha256"],
+            "patient_id": row["patient_id"],
+            "annotation_version": row.get("annotation_version"),
+            "annotation_status": row["annotation_status"],
+            "geometry": geometry,
+        })
     checkpoint = {
         "model_state_dict": best_state,
+        "image_provenance": image_provenance,
         "args": {"width": INPUT_SIZE[0], "height": INPUT_SIZE[1],
                  "heatmap_stride": HEATMAP_STRIDE, "keypoint_names": list(KEYPOINT_NAMES),
                  "seed": args.seed, "epochs": args.epochs, "learning_rate": args.learning_rate},
