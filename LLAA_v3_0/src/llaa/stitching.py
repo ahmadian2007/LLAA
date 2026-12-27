@@ -77,7 +77,11 @@ def stitch_pair(
         # bottom-to-top or top-to-bottom edge bands instead.
         edge_fraction = 0.40
         candidates = []
-        for base_edge, moving_edge in (("bottom", "top"), ("top", "bottom")):
+        # SeriesNumber-sorted lower-limb DX stations are expected to progress
+        # superior-to-inferior in image coordinates: the base station's bottom
+        # overlaps the moving station's top. Do not let a high-scoring reverse
+        # edge match create a spatially inverted or anatomically incorrect join.
+        for base_edge, moving_edge in (("bottom", "top"),):
             mask_a_in, mask_b_in = mask_a_valid.copy(), mask_b_valid.copy()
             if base_edge == "bottom":
                 mask_a_in[:int(a.shape[0] * (1.0 - edge_fraction)), :] = 0
@@ -115,13 +119,28 @@ def stitch_pair(
             scale_candidate = float(math.sqrt(abs(np.linalg.det(mat[:, :2])))
             )
             if (
-                abs(float(mat[1, 2])) < 0.20 * min(a.shape[0], b.shape[0])
+                float(mat[1, 2]) < 0.20 * min(a.shape[0], b.shape[0])
                 or abs(rotation_candidate) > max_rotation_deg
                 or abs(scale_candidate - 1.0) > max_scale_deviation
                 or median_error_candidate > max_median_error_px
             ):
                 continue
             si, di = src_candidate[inlier], dst_candidate[inlier]
+            # Reject a locally precise but spatially concentrated feature cluster.
+            # Such clusters often arise from detector borders/grid texture and
+            # cannot establish the extent of an anatomical station overlap.
+            moving_hull_area = float(cv2.contourArea(
+                cv2.convexHull(si.reshape(-1, 1, 2))
+            ))
+            base_hull_area = float(cv2.contourArea(
+                cv2.convexHull(di.reshape(-1, 1, 2))
+            ))
+            candidate_coverage = min(
+                moving_hull_area / max(b.shape[0] * b.shape[1], 1),
+                base_hull_area / max(a.shape[0] * a.shape[1], 1),
+            )
+            if candidate_coverage < min_inlier_coverage:
+                continue
             moving_edge_support = (
                 np.mean(si[:, 1] < b.shape[0] * edge_fraction)
                 if moving_edge == "top"
@@ -250,6 +269,8 @@ def stitch_pair(
                 "Rejected: near-identity registration with almost complete overlap adds no meaningful new coverage."
                 if suspicious_duplicate else
                 "Registration estimate accepted by engineering thresholds; anatomical/physical geometry remains unverified."
+                if accepted else
+                "Rejected: one or more registration quality gates failed (inlier count, spatial coverage, overlap, transform, or reprojection error)."
             ),
         },
     )
