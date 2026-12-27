@@ -34,21 +34,21 @@ This optional extra installs local PyTorch, Torchvision, and OpenCV. Model infer
 
 ## Prepare a safe checkpoint
 
-The upstream inference script loads a serialized Python model object. LLAA intentionally does **not** load that pickle in the desktop application. Ask the checkpoint provider to export a plain state dictionary using the same upstream model architecture:
+The upstream inference script loads a serialized Python model object. LLAA intentionally does **not** load that pickle in the desktop application. Use the one-time converter to create a tensor-only state dictionary from the authorized upstream checkpoint.
 
-```python
-import torch
+From the LLAA project folder, with the optional research dependencies installed:
 
-# Run in the provider's original, trusted environment after loading the
-# authorized checkpoint with the provider's original model.py available.
-model = torch.load("exp_1_128x1024_dc_model.pth", map_location="cpu")  # PyTorch 1.9 upstream environment
-state = {key: value.detach().cpu() for key, value in model.state_dict().items()}
-torch.save(state, "youonlyliftonce_llaa_state_dict.pth")
+```powershell
+py -3.14 tools/convert_yol_checkpoint.py `
+  --input "C:\\path\\to\\exp_1_128x1024_dc_model.pth" `
+  --output "C:\\path\\to\\youonlyliftonce_llaa_state_dict.pth" `
+  --upstream-source-dir "C:\\path\\to\\Bone-Segmentation-and-Knee-Alignment-Analysis" `
+  --trust-pickle
 ```
 
-The exported file contains tensors only. Keep the original authorized checkpoint unchanged and retain the permission/provenance record. Do not send patient radiographs or checkpoints to cloud inference services.
+**Security warning:** `--trust-pickle` is required because the original checkpoint serializes a Python model object. Loading such a file can execute embedded code. Use this converter only with the authorized checkpoint obtained directly from the trusted provider, and run it locally. The LLAA desktop application itself always uses `torch.load(weights_only=True)` and rejects whole-model pickle files.
 
-If the provider can supply a state-dict checkpoint directly, use that instead. In PyTorch 2.6+, loading a whole-model checkpoint for this one-time export may require `weights_only=False`; use it only for the authorized checkpoint from the trusted provider, in an isolated conversion environment. Never enable that option in LLAA. LLAA accepts a raw state dict or a dictionary containing `state_dict` / `model_state_dict`; incompatible keys or architectures are rejected.
+If the provider can supply a state-dict checkpoint directly, use that instead and do not use the converter. LLAA accepts a raw state dict or a dictionary containing `state_dict` / `model_state_dict`; incompatible keys or architectures are rejected. Keep the written permission/provenance record with the checkpoint.
 
 ## Run
 
