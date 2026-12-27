@@ -33,6 +33,7 @@ def test_preprocessing_rejects_images_that_would_be_cropped_vertically():
 
 
 def test_provider_channel_order_is_mapped_to_llaa_overlay_classes():
+    pytest.importorskip("torch")
     from llaa.ai.bone_segmentation_research import _provider_to_llaa_labels
 
     # The upstream JSON converter writes BGR masks, then the Dataset reads
