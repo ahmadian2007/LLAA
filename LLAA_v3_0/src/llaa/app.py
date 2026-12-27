@@ -678,6 +678,7 @@ class MainWindow(QMainWindow):
         self.stitch_result = None
         self.etro_pipeline = None
         self.sgr_pipeline = None
+        self.cpak_pipeline = None
         self.bone_segmentation_pipeline = None
         self.bone_segmentation_by_view: dict[str, np.ndarray] = {}
         self.bone_segmentation_metadata_by_view: dict[str, dict] = {}
@@ -1414,6 +1415,7 @@ class MainWindow(QMainWindow):
             "Automatic landmark placement",
             "Choose a local research model:",
             [
+                "CPAK — eight-landmark U-Net (local checkpoint required)",
                 "SGR — coordinate regression (hip / knee / ankle)",
                 "Lnd-Sgm — segmentation-guided candidate maps",
             ],
@@ -1422,10 +1424,82 @@ class MainWindow(QMainWindow):
         )
         if not ok:
             return
-        if provider.startswith("SGR"):
+        if provider.startswith("CPAK"):
+            self.run_cpak_research()
+        elif provider.startswith("SGR"):
             self.run_sgr_research()
         else:
             self.run_etro_research()
+
+    def run_cpak_research(self):
+        """Run the local CPAK eight-landmark U-Net as an unreviewed research provider."""
+        if len(self.images) != 1:
+            QMessageBox.information(
+                self, "CPAK landmark model",
+                "The CPAK model expects one complete bilateral full-length radiograph. "
+                "Do not run it on separate station exposures or a stitched mosaic.",
+            )
+            return
+
+        from llaa.ai.model_assets import default_models_dir
+        default_checkpoint = default_models_dir() / "automated-cpak" / "best_model.pt"
+        answer = QMessageBox.warning(
+            self,
+            "Research-only model and checkpoint",
+            "The Automated-CPAK source code is MIT-licensed. Its repository does not "
+            "publish pretrained weights, and the license/terms for any separately supplied "
+            "checkpoint must be confirmed with its provider. This local adapter is experimental "
+            "and not validated for clinical use. Predictions remain editable, unreviewed "
+            "suggestions. Continue only for research?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+
+        checkpoint, _ = QFileDialog.getOpenFileName(
+            self,
+            "Select Automated-CPAK PyTorch checkpoint",
+            str(default_checkpoint if default_checkpoint.parent.exists() else default_models_dir()),
+            "PyTorch checkpoints (*.pt *.pth);;All files (*)",
+        )
+        if not checkpoint:
+            return
+
+        try:
+            from llaa.ai.cpak_research import CPAKResearchProvider
+            self.cpak_pipeline = CPAKResearchProvider(
+                checkpoint, enable_research_only=True,
+            )
+            suggestions = self.cpak_pipeline.suggest(self.images[0])
+            self.ai_suggestions = []
+            self.current_view_id = self.images[0].source_id
+            self.current_view_source = self.images[0]
+            self.current_view_pixels = self.images[0].pixels
+            self.current_view_metadata = self.images[0].metadata
+            self.current_rois = None
+            self.current_roi_candidates = {}
+            for suggestion in suggestions:
+                editable_key = suggestion.key
+                previous = self.manual_landmarks.setdefault(
+                    self.current_view_id, {}
+                ).get(editable_key)
+                self.annotation_history.append(
+                    (self.current_view_id, editable_key, deepcopy(previous))
+                )
+                self.manual_landmarks[self.current_view_id][editable_key] = suggestion
+
+            self._show_current_view()
+            self._log(
+                f"CPAK inference complete: {len(suggestions)} editable, unreviewed suggestions. "
+                "All eight outputs are mapped to corresponding LLAA canonical keys using the "
+                "provider's inner=medial annotation convention; radiologist review is required."
+            )
+            self._log(f"CPAK preprocessing/prediction diagnostics: {self.cpak_pipeline.last_diagnostics}")
+            self._log(f"CPAK model metadata: {self.cpak_pipeline.describe()}")
+        except Exception as exc:
+            QMessageBox.critical(self, "CPAK landmark inference failed", str(exc))
+            self._log(f"CPAK RESEARCH FAILED: {exc}")
 
     def run_sgr_research(self):
         if len(self.images) != 1:

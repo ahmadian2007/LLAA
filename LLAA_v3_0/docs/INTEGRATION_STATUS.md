@@ -40,3 +40,13 @@ Updated: 2026-12-27
 - No CC BY-NC-SA model weights are bundled.
 - No cloud API, cloud inference or external patient-image upload is used.
 - AI predictions never silently replace radiologist-approved landmarks.
+
+
+## Automated CPAK U-Net research adapter (2026-12-27)
+
+- Added an independent local adapter for [pitt-cic/Automated-CPAK-Measurement](https://github.com/pitt-cic/Automated-CPAK-Measurement), reproducing its MIT-licensed eight-output U-Net graph without importing its AWS application.
+- Maps femoral head, femoral knee, tibial knee, ankle, and the four upper/lower inner/outer joint-line outputs to LLAA canonical keys. Mapping follows the upstream annotation convention that "inner" means toward the body centre. All outputs remain pixel-frame, unreviewed suggestions; medial/lateral semantics must still be checked against the LLAA acquisition orientation and reviewed annotation protocol.
+- Reproduces the upstream bilateral split, left-leg horizontal flip, PIL bilinear resize, /255 normalization, heatmap clamp and hard-argmax extraction. Uses LLAA's DICOM-aware presentation transform (or raster grayscale) before the model's PNG-like preprocessing; this is a deliberate compatibility approximation, not proven parity with the upstream training images.
+- Checkpoint loading uses `torch.load(weights_only=True)`, records SHA-256, reads architecture dimensions from the training checkpoint args, and performs strict state-dict loading. No model weights are bundled or downloaded; user must select a checkpoint. Upstream repository currently has no published checkpoint in its tracked model directories.
+- Added coordinate mapping tests for both image halves, flip-back, source offsets, output shape, and review-state safety.
+- **Limitations:** no real checkpoint available to test model graph/checkpoint compatibility or prediction quality; upstream test metric implementation uses assumed image dimensions and reports pixel errors, so its public 1.8 mm claim is not independently reproduced here. No clinical validation. Odd image widths are rejected because upstream training/inference assumes equal-width halves. Cloud backend is not reused.

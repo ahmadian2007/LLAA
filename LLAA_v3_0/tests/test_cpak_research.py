@@ -1,0 +1,51 @@
+from __future__ import annotations
+
+import pytest
+
+from llaa.ai.cpak_research import CPAK_KEYPOINTS, map_cpak_predictions
+from llaa.domain import CoordinateFrame, ReviewStatus
+
+
+def _points():
+    return [(192.0, 1344.0)] * 8
+
+
+def test_cpak_maps_image_left_without_flip_and_preserves_review_state():
+    result = map_cpak_predictions(
+        "image_left", _points(), [0.8] * 8,
+        image_width=2000, image_height=4000,
+    )
+    by_key = {item.key: item for item in result}
+    assert len(result) == len(CPAK_KEYPOINTS)
+    assert by_key["image_left.hip"].x == pytest.approx(500)
+    assert by_key["image_left.hip"].y == pytest.approx(2000)
+    assert by_key["image_left.df_med"].x == pytest.approx(500)
+    assert by_key["image_left.df_lat"].x == pytest.approx(500)
+    assert all(item.frame == CoordinateFrame.PIXEL for item in result)
+    assert all(item.status == ReviewStatus.SUGGESTED for item in result)
+    assert all(item.confidence == pytest.approx(0.8) for item in result)
+
+
+def test_cpak_unflips_image_right_and_offsets_to_source_half():
+    points = [(0.0, 0.0)] * 8
+    result = map_cpak_predictions(
+        "image_right", points, [0.5] * 8,
+        image_width=2000, image_height=4000,
+    )
+    # x=0 in normalized/flipped model coordinates maps to the far image-right edge.
+    assert result[0].x == pytest.approx(1000 + 383 * 1000 / 384)
+    assert result[0].y == pytest.approx(0)
+
+
+def test_cpak_rejects_bad_shape_nonfinite_and_odd_width():
+    with pytest.raises(ValueError, match="exactly eight"):
+        map_cpak_predictions("image_left", _points()[:7], [0.5] * 8,
+                             image_width=1000, image_height=3000)
+    bad = _points()
+    bad[0] = (float("nan"), 1)
+    with pytest.raises(ValueError, match="non-finite"):
+        map_cpak_predictions("image_left", bad, [0.5] * 8,
+                             image_width=1000, image_height=3000)
+    with pytest.raises(ValueError, match="even-width"):
+        map_cpak_predictions("image_left", _points(), [0.5] * 8,
+                             image_width=1001, image_height=3000)
