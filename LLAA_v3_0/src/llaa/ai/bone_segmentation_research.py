@@ -101,6 +101,7 @@ class YouOnlyLiftOnceResearchPipeline:
         if not path.is_file():
             raise FileNotFoundError(f"Model checkpoint not found: {path}")
         self.weights_sha256 = _sha256(path)
+        self.checkpoint_filename = path.name
         # weights_only=True is deliberate: the application never unpickles a
         # serialized Python model object from a checkpoint.
         checkpoint = torch.load(path, map_location=self.device, weights_only=True)
@@ -125,7 +126,7 @@ class YouOnlyLiftOnceResearchPipeline:
         return {
             "provider_id": self.provider_id,
             "upstream": "https://github.com/YouOnlyLiftOnce/Bone-Segmentation-and-Knee-Alignment-Analysis",
-            "upstream_checkpoint": "exp_1_128x1024_dc_model.pth",
+            "upstream_checkpoint": self.checkpoint_filename,
             "checkpoint_sha256": self.weights_sha256,
             "weights_format": "state_dict_only",
             "class_map": {"0": "background", "1": "femur", "2": "tibia"},
@@ -173,6 +174,7 @@ class YouOnlyLiftOnceResearchPipeline:
             **preprocessing,
             "provider_id": self.provider_id,
             "checkpoint_sha256": self.weights_sha256,
+            "checkpoint_filename": self.checkpoint_filename,
             "class_map": {"0": "background", "1": "femur", "2": "tibia"},
             "source_id": source.source_id,
             "source_filename": source.path.name,
