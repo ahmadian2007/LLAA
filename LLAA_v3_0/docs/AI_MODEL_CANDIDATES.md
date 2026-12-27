@@ -9,7 +9,7 @@ This document distinguishes **bone-contour segmentation**, **landmark heatmap se
 1. Keep the existing ETRO-MIT Lnd-Sgm adapter as the first available research comparator. It is already wired into LLAA under **AI research → Run ETRO Lnd-Sgm (research only)**.
 2. Do not treat ETRO's landmark probability maps as femur/tibia bone masks. They are small landmark-target probability maps.
 3. Do not run the ETRO full-length pipeline on individual proximal/middle/distal station exposures or on an LLAA mosaic. Its published input is a frontal full-length lower-limb radiograph with both legs visible.
-4. The most directly relevant public bone-contour checkpoint found is the YouOnlyLiftOnce modified U-Net trained on OAI long-leg radiographs. Its repository does not declare a software/model license. Do not bundle, redistribute, or integrate its code/weights into LLAA until written permission and checkpoint provenance are obtained.
+4. The YouOnlyLiftOnce modified U-Net is now being integrated as an optional local research-only femur/tibia segmentation backend after the user confirmed permission to use, modify, and integrate the model and code. Its checkpoint is not bundled; use a state-dict export and preserve local checkpoint provenance.
 5. For station ordering on separate exposures, none of the reviewed pretrained models is demonstrated to classify isolated proximal, middle, and distal stations reliably. A station-specific dataset and validation set will be required.
 
 ## Candidate 1 — ETRO-MIT lower-limb landmark segmentation (already integrated)
@@ -24,7 +24,7 @@ This document distinguishes **bone-contour segmentation**, **landmark heatmap se
 - LLAA status: adapter exists in `src/llaa/ai/etro_research.py`; architecture in `etro_unet.py`; setup instructions in `ETRO_MODEL_SETUP.md`. Weights are not bundled, are hash-checked locally, and predictions remain unapproved.
 - Important distinction: these are landmark heat/probability maps, not dense anatomical contours of the entire femur and tibia.
 
-## Candidate 2 — YouOnlyLiftOnce modified U-Net bone segmentation (best technical match for bone contours; permission required)
+## Candidate 2 — YouOnlyLiftOnce modified U-Net bone segmentation (integration in progress; permission confirmed)
 
 - Repository: https://github.com/YouOnlyLiftOnce/Bone-Segmentation-and-Knee-Alignment-Analysis
 - Model checkpoint referenced by upstream README: `exp_1_128x1024_dc_model.pth` (external SharePoint download).
@@ -34,7 +34,7 @@ This document distinguishes **bone-contour segmentation**, **landmark heatmap se
 - Input: code/checkpoint naming indicates a 128 × 1024 long-leg image pipeline. It is not demonstrated for isolated short station exposures.
 - Compatibility: original environment uses PyTorch 1.9.0, torchvision 0.10.0, older NumPy/OpenCV/Pillow. The inference script calls CUDA directly and uses whole-model `torch.load`; this is not safe or compatible as-is with LLAA's Python 3.14/offline-first runtime. A safe state-dict export and an independently implemented adapter would be needed.
 - License: the public repository tree has no LICENSE file or explicit checkpoint license. Do not copy its code or redistribute/use its weights in LLAA until the authors grant written permission and clarify OAI data/model terms.
-- Recommendation: contact the authors for a licensed checkpoint and permission. If granted, adapt as a separate optional research backend and test on local full-length images first.
+- LLAA integration: a separate local adapter and U-Net architecture are being added. The adapter accepts only a safe `state_dict` checkpoint, uses no cloud calls, restores the masks to original source-pixel coordinates, and keeps outputs as unreviewed segmentation overlays. The upstream whole-model pickle is intentionally not loaded by the application.
 
 ## Candidate 3 — Raylytic / Tübingen full-leg segmentation and landmark pipeline
 
