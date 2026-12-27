@@ -32,6 +32,16 @@ def test_preprocessing_rejects_images_that_would_be_cropped_vertically():
         prepare(np.zeros((5000, 256), dtype=np.uint8))
 
 
+def test_provider_channel_order_is_mapped_to_llaa_overlay_classes():
+    from llaa.ai.bone_segmentation_research import _provider_to_llaa_labels
+
+    # The upstream JSON converter writes BGR masks, then the Dataset reads
+    # them with PIL as RGB: channel 0=tibia, 1=femur, 2=background.
+    provider = np.array([[0, 1, 2, 0, 1, 2]], dtype=np.uint8)
+    llaa = _provider_to_llaa_labels(provider)
+    assert llaa.tolist() == [[2, 1, 0, 2, 1, 0]]
+
+
 def test_unet_architecture_has_three_output_classes():
     torch = pytest.importorskip("torch")
     from llaa.ai.youonlyliftonce_unet import YouOnlyLiftOnceUNet
