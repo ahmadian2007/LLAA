@@ -64,11 +64,15 @@ def _sha256(path: Path) -> str:
 def resolve_etro_weight_paths(root: str | Path) -> dict[str, Path]:
     """Accept either the folder containing Weights/ or the Weights/ folder itself."""
     selected = Path(root).expanduser()
-    candidates = [selected, selected / "Weights"]
-    if selected.name.lower() == "weights":
-        candidates.insert(0, selected)
-    for candidate in candidates:
-        paths = {key: candidate / relative for key, relative in ETRO_FILES.items()}
+    weights_dirs = (
+        [selected] if selected.name.lower() == "weights"
+        else [selected / "Weights", selected]
+    )
+    for weights_dir in weights_dirs:
+        paths = {
+            key: weights_dir / relative.split("/", 1)[1]
+            for key, relative in ETRO_FILES.items()
+        }
         if all(path.is_file() for path in paths.values()):
             return paths
     expected = "\n".join(f"  {relative}" for relative in ETRO_FILES.values())
