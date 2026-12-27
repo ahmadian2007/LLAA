@@ -397,6 +397,7 @@ def stitch_sequence(images: list[SourceImage]) -> StitchResult:
     # and makes each failed transition explicit.
     global_matrices = [np.eye(3, dtype=float)]
     pair_diagnostics = []
+    source_quality = [None]
     for index in range(1, len(images)):
         pair = stitch_pair(images[index - 1], images[index])
         pair_diagnostics.append(dict(pair.diagnostics))
@@ -415,6 +416,7 @@ def stitch_sequence(images: list[SourceImage]) -> StitchResult:
         moving_to_pair = _homogeneous(np.asarray(moving_transform.matrix_source_to_mosaic))
         moving_to_base = np.linalg.inv(base_to_pair) @ moving_to_pair
         global_matrices.append(global_matrices[-1] @ moving_to_base)
+        source_quality.append(moving_transform)
 
     # Determine one final canvas from every original image's composed transform.
     all_corners = []
@@ -441,7 +443,7 @@ def stitch_sequence(images: list[SourceImage]) -> StitchResult:
     mosaic = np.zeros((out_h, out_w), dtype=np.float32)
     occupied = np.zeros((out_h, out_w), dtype=bool)
     transforms = []
-    for image, global_matrix in zip(images, global_matrices):
+    for image, global_matrix, quality in zip(images, global_matrices, source_quality):
         final_matrix = offset @ global_matrix
         support = (
             np.ones(image.pixels.shape, dtype=np.uint8)
@@ -463,11 +465,13 @@ def stitch_sequence(images: list[SourceImage]) -> StitchResult:
             image.source_id,
             tuple(tuple(float(v) for v in row) for row in final_matrix[:2]),
             "pairwise_opencv_similarity_composed",
-            True, 0, 0.0,
+            True,
+            0 if quality is None else quality.inlier_count,
+            0.0 if quality is None else quality.median_reprojection_error_px,
             float(math.sqrt(abs(np.linalg.det(linear)))),
             float(math.degrees(math.atan2(linear[1, 0], linear[0, 0]))),
             "Composed from independently registered adjacent original exposures; "
-            "not a verified physical measurement transform.",
+            "per-pair quality is retained; not a verified physical measurement transform.",
         ))
 
     return StitchResult(
