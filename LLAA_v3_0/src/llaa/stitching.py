@@ -126,21 +126,10 @@ def stitch_pair(
             ):
                 continue
             si, di = src_candidate[inlier], dst_candidate[inlier]
-            # Reject a locally precise but spatially concentrated feature cluster.
-            # Such clusters often arise from detector borders/grid texture and
-            # cannot establish the extent of an anatomical station overlap.
-            moving_hull_area = float(cv2.contourArea(
-                cv2.convexHull(si.reshape(-1, 1, 2))
-            ))
-            base_hull_area = float(cv2.contourArea(
-                cv2.convexHull(di.reshape(-1, 1, 2))
-            ))
-            candidate_coverage = min(
-                moving_hull_area / max(b.shape[0] * b.shape[1], 1),
-                base_hull_area / max(a.shape[0] * a.shape[1], 1),
-            )
-            if candidate_coverage < min_inlier_coverage:
-                continue
+            # Inlier coverage is deliberately evaluated again in the common
+            # acceptance block below. Keep weak-but-computable candidates so
+            # the UI can report their overlap and coverage diagnostics instead
+            # of replacing useful failure data with a generic exception.
             moving_edge_support = (
                 np.mean(si[:, 1] < b.shape[0] * edge_fraction)
                 if moving_edge == "top"
