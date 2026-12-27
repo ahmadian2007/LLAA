@@ -51,6 +51,38 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def validate_cpak_orientation(source: SourceImage) -> str:
+    """Check that raw pixel columns/rows match the upstream frontal-image convention.
+
+    The upstream model assumes the patient's right leg is on the image-left and
+    that increasing columns run toward patient-left. DICOM geometry is used to
+    reject reversed or non-frontal orientation rather than silently swapping
+    medial/lateral semantics.
+    """
+    modality = str(source.metadata.get("modality", "")).upper()
+    orientation = source.geometry.image_orientation_patient
+    if modality == "RASTER":
+        return "raster_assumed_standard_frontal_presentation"
+    if orientation is None or len(orientation) != 6:
+        raise ValueError(
+            "CPAK requires ImageOrientationPatient to verify standard frontal "
+            "laterality; this DICOM has no usable orientation metadata."
+        )
+    values = np.asarray(orientation, dtype=float)
+    if not np.isfinite(values).all():
+        raise ValueError("CPAK cannot verify non-finite ImageOrientationPatient values.")
+    column_direction = values[:3]
+    row_direction = values[3:]
+    if column_direction[0] <= 0.5 or row_direction[2] >= -0.5:
+        raise ValueError(
+            "This DICOM's ImageOrientationPatient does not match the CPAK model's "
+            "expected frontal convention (image-left=patient-right, increasing "
+            "columns toward patient-left, increasing rows toward feet). No "
+            "canonical landmark suggestions were created."
+        )
+    return "DICOM_orientation_matches_standard_frontal_laterality"
+
+
 def map_cpak_predictions(
     side: str,
     points_xy: Sequence[Sequence[float]],
@@ -274,6 +306,7 @@ class CPAKResearchProvider(LandmarkSuggestionProvider):
         return dicom_display_uint8(source.pixels, source.metadata)
 
     def suggest(self, source: SourceImage) -> list[Landmark]:
+        orientation_status = validate_cpak_orientation(source)
         if source.pixels.shape[1] % 2:
             raise ValueError(
                 "CPAK upstream preprocessing assumes equal-width image halves; "
@@ -302,6 +335,8 @@ class CPAKResearchProvider(LandmarkSuggestionProvider):
         predictions = []
         diagnostics = {
             "source_shape_rows_columns": [height, width],
+            "image_orientation_patient": source.geometry.image_orientation_patient,
+            "orientation_validation": orientation_status,
             "presentation_preprocessing": (
                 "LLAA DICOM-aware display transform (or decoded raster grayscale), "
                 "then upstream PIL bilinear resize and divide by 255"
@@ -335,7 +370,13 @@ class CPAKResearchProvider(LandmarkSuggestionProvider):
                 points = torch.stack(
                     [xs.float() * self.heatmap_scale, ys.float() * self.heatmap_scale], dim=-1
                 ).cpu().numpy()
-                peaks = torch.max(flat, dim=-1).values[0].cpu().numpy()
+                peaks = torch.max(flat, dim=-1).values[0]
+                if not torch.isfinite(heatmaps).all() or torch.any(peaks <= 0):
+                    raise ValueError(
+                        f"CPAK produced a non-finite or empty heatmap for {side}; "
+                        "no landmark suggestions were created for this image."
+                    )
+                peaks = peaks.cpu().numpy()
                 predictions.append((points, peaks))
                 diagnostics["outputs"].append({
                     "side": side,
