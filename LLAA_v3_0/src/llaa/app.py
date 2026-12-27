@@ -1522,6 +1522,15 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             QMessageBox.critical(self, "SGR research inference failed", str(exc))
             self._log(f"SGR RESEARCH FAILED: {exc}")
+            if getattr(self, "sgr_pipeline", None) is not None:
+                self._log(
+                    "SGR ROI candidate/selection diagnostics at failure: "
+                    f"{getattr(self.sgr_pipeline, 'last_roi_diagnostics', {})}"
+                )
+                self._log(
+                    "SGR preprocessing diagnostics at failure: "
+                    f"{getattr(self.sgr_pipeline, 'last_preprocessing_diagnostics', {})}"
+                )
 
     def run_etro_research(self):
         if len(self.images) != 1:
@@ -1642,6 +1651,11 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             QMessageBox.critical(self, "ETRO research inference failed", str(exc))
             self._log(f"ETRO RESEARCH FAILED: {exc}")
+            if getattr(self, "etro_pipeline", None) is not None:
+                self._log(
+                    "ETRO ROI candidate/selection diagnostics at failure: "
+                    f"{getattr(self.etro_pipeline, 'last_roi_diagnostics', {})}"
+                )
 
     def _show_current_view(self, preserve_view=True):
         if self.current_view_pixels is None:
