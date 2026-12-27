@@ -82,3 +82,23 @@ def test_letterbox_rejects_out_of_image_point():
     image = np.zeros((100, 50), dtype=np.uint8)
     with pytest.raises(ValueError, match="outside the source"):
         letterbox(image, {"image_left.hip": [50, 20]})
+
+
+def test_official_splits_are_preserved_and_patient_leakage_rejected(tmp_path):
+    manifest = _write_dataset(tmp_path)
+    rows = [json.loads(line) for line in manifest.read_text(encoding="utf-8").splitlines()]
+    rows[0]["split"] = "train"
+    rows[1]["split"] = "validation"
+    rows[2]["split"] = "test"
+    rows[3]["split"] = "train"
+    manifest.write_text("\\n".join(json.dumps(row) for row in rows), encoding="utf-8")
+    loaded = read_manifest(manifest)
+    splits = patient_split(loaded)
+    assert len(splits["train"]) == 2
+    assert len(splits["validation"]) == 1
+    assert len(splits["test"]) == 1
+
+    rows[1]["patient_id"] = rows[0]["patient_id"]
+    manifest.write_text("\\n".join(json.dumps(row) for row in rows), encoding="utf-8")
+    with pytest.raises(ValueError, match="Patient leakage"):
+        patient_split(read_manifest(manifest))
