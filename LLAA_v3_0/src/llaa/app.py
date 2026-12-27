@@ -1454,6 +1454,7 @@ class MainWindow(QMainWindow):
                 f"ETRO research inference complete: {len(suggestions)} suggestions. "
                 "No points were approved."
             )
+            self._log(f"ETRO region diagnostics: {self.etro_pipeline.last_diagnostics}")
             self._log(f"Model metadata: {self.etro_pipeline.describe()}")
             if not suggestions:
                 QMessageBox.warning(
