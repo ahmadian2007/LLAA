@@ -338,7 +338,6 @@ def _stitch_sequence_from_patient_geometry(
         overlap_pixels = int(np.logical_and(previous_mask, current_mask).sum())
         smaller_area = max(min(int(previous_mask.sum()), int(current_mask.sum())), 1)
         overlap_ratio = overlap_pixels / smaller_area
-        new_pixels = int(np.logical_and(current_mask, ~occupied_before[index]).sum()) if False else 0
         # New coverage is measured against all earlier exposures, not just
         # the immediately preceding one.
         earlier_union = np.logical_or.reduce(per_image_masks[:index])
@@ -383,65 +382,108 @@ def _stitch_sequence_from_patient_geometry(
 
 
 def stitch_sequence(images: list[SourceImage]) -> StitchResult:
-    """Sequentially stitch two or more exposures and compose source transforms."""
+    """Stitch exposures in acquisition order, preferring DICOM patient geometry.
+
+    When DICOM geometry is unavailable, register each adjacent original-image
+    pair independently and compose the resulting source transforms. This avoids
+    repeatedly detecting features on an already resampled/accumulated mosaic.
+    """
     if len(images) < 2:
         raise ValueError("At least two exposures are required.")
     if _patient_plane_geometry_available(images):
         return _stitch_sequence_from_patient_geometry(images)
-    if len(images) == 2:
-        pair = stitch_pair(images[0], images[1])
-        pair.diagnostics = {
-            **pair.diagnostics,
-            "pair_diagnostics": [dict(pair.diagnostics)],
-            "measurement_geometry_verified": False,
-        }
-        return pair
 
-    first = images[0]
-    h, w = first.pixels.shape
-    current_pixels = first.pixels.astype(np.float32)
-    current_mask = np.ones((h, w), dtype=bool)
-    transforms = [
-        ImageTransform(first.source_id, ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0)),
-                       "identity_initial_canvas", True, 0, 0.0, 1.0, 0.0)
-    ]
+    # Pairwise registration on the original exposures limits error propagation
+    # and makes each failed transition explicit.
+    global_matrices = [np.eye(3, dtype=float)]
     pair_diagnostics = []
-    accepted = True
-
-    for image in images[1:]:
-        rows, cols = current_pixels.shape
-        geometry = ImageGeometry(
-            rows, cols, None, None, None, None,
-            CalibrationRecord(CalibrationStatus.UNAVAILABLE, "derived_mosaic"),
-        )
-        accumulated = SourceImage(
-            "llaa_accumulated_mosaic", Path("<accumulated-mosaic>"),
-            current_pixels, geometry, {"derived": True}, current_mask,
-        )
-        pair = stitch_pair(accumulated, image)
-        base_matrix = _homogeneous(np.asarray(pair.transforms[0].matrix_source_to_mosaic))
-        composed = []
-        for prior in transforms:
-            matrix = base_matrix @ _homogeneous(np.asarray(prior.matrix_source_to_mosaic))
-            composed.append(ImageTransform(
-                prior.source_id,
-                tuple(tuple(float(v) for v in row) for row in matrix[:2]),
-                f"composed:{prior.method}", prior.accepted and pair.accepted,
-                prior.inlier_count, prior.median_reprojection_error_px,
-                prior.scale, prior.rotation_degrees,
-                "Composed source-to-final-mosaic transform; inspect per-pair diagnostics.",
-            ))
-        new_transform = next(t for t in pair.transforms if t.source_id == image.source_id)
-        composed.append(new_transform)
-        transforms = composed
-        current_pixels, current_mask = pair.pixels, pair.valid_mask
-        pair_diagnostics.append(pair.diagnostics)
-        accepted = accepted and pair.accepted
+    pair_transforms = []
+    for index in range(1, len(images)):
+        pair = stitch_pair(images[index - 1], images[index])
+        pair_diagnostics.append(dict(pair.diagnostics))
         if not pair.accepted:
-            break
+            raise RuntimeError(
+                f"Registration failed between exposures {index} and {index + 1}. "
+                f"Diagnostics: {pair.diagnostics}"
+            )
+        base_transform = next(
+            t for t in pair.transforms if t.source_id == images[index - 1].source_id
+        )
+        moving_transform = next(
+            t for t in pair.transforms if t.source_id == images[index].source_id
+        )
+        base_to_pair = _homogeneous(np.asarray(base_transform.matrix_source_to_mosaic))
+        moving_to_pair = _homogeneous(np.asarray(moving_transform.matrix_source_to_mosaic))
+        moving_to_base = np.linalg.inv(base_to_pair) @ moving_to_pair
+        global_matrices.append(global_matrices[-1] @ moving_to_base)
+        pair_transforms.append((base_transform, moving_transform))
+
+    # Determine one final canvas from every original image's composed transform.
+    all_corners = []
+    for image, matrix in zip(images, global_matrices):
+        rows, cols = image.pixels.shape
+        corners = np.array(
+            [[0, 0], [cols - 1, 0], [cols - 1, rows - 1], [0, rows - 1]],
+            dtype=np.float32,
+        ).reshape(-1, 1, 2)
+        all_corners.append(cv2.transform(corners, global_matrices[images.index(image)][:2]).reshape(-1, 2))
+    stacked = np.vstack(all_corners)
+    min_xy = np.floor(stacked.min(axis=0)).astype(int)
+    max_xy = np.ceil(stacked.max(axis=0)).astype(int)
+    out_w, out_h = (max_xy - min_xy + 1).tolist()
+    total_pixels = sum(int(image.pixels.size) for image in images)
+    if out_w <= 0 or out_h <= 0 or out_w * out_h > 6 * total_pixels:
+        raise RuntimeError("Pairwise registration produced an implausible mosaic canvas.")
+
+    offset = np.array([
+        [1.0, 0.0, -float(min_xy[0])],
+        [0.0, 1.0, -float(min_xy[1])],
+        [0.0, 0.0, 1.0],
+    ])
+    mosaic = np.zeros((out_h, out_w), dtype=np.float32)
+    occupied = np.zeros((out_h, out_w), dtype=bool)
+    transforms = []
+    for image, global_matrix in zip(images, global_matrices):
+        final_matrix = offset @ global_matrix
+        support = (
+            np.ones(image.pixels.shape, dtype=np.uint8)
+            if image.valid_mask is None else image.valid_mask.astype(np.uint8)
+        )
+        warped = cv2.warpAffine(
+            image.pixels.astype(np.float32), final_matrix[:2], (out_w, out_h),
+            flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0,
+        )
+        warped_mask = cv2.warpAffine(
+            support, final_matrix[:2], (out_w, out_h),
+            flags=cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=0,
+        ) > 0
+        take = warped_mask & ~occupied
+        mosaic[take] = warped[take]
+        occupied |= warped_mask
+        linear = final_matrix[:2, :2]
+        transforms.append(ImageTransform(
+            image.source_id,
+            tuple(tuple(float(v) for v in row) for row in final_matrix[:2]),
+            "pairwise_opencv_similarity_composed",
+            True, 0, 0.0,
+            float(math.sqrt(abs(np.linalg.det(linear)))),
+            float(math.degrees(math.atan2(linear[1, 0], linear[0, 0]))),
+            "Composed from independently registered adjacent original exposures; "
+            "not a verified physical measurement transform.",
+        ))
 
     return StitchResult(
-        current_pixels, current_mask, transforms, accepted,
-        {"pair_diagnostics": pair_diagnostics, "measurement_geometry_verified": False,
-         "sequential_registration_drift_not_independently_optimized": True},
+        mosaic, occupied, transforms, True,
+        {
+            "registration_method": "adjacent_pairwise_opencv_similarity",
+            "pair_diagnostics": pair_diagnostics,
+            "source_count": len(images),
+            "transformed_source_ids": [image.source_id for image in images],
+            "measurement_geometry_verified": False,
+            "sequential_registration_drift_not_independently_optimized": True,
+            "note": (
+                "Adjacent original exposures were registered independently and transforms composed. "
+                "Feature-based registration remains a display/research estimate and is not approved for clinical measurement."
+            ),
+        },
     )
