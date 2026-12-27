@@ -98,3 +98,17 @@ For the user's multi-exposure workflow, create a small radiologist-reviewed data
 - **SNUH enhanced full-leg model (Kim et al., 2023):** trained on more than 10,000 radiographs and uses region-specific hip/knee/ankle keypoint models. A public paper is available, but no official public pretrained checkpoint was identified. Potential author-contact candidate: https://doi.org/10.1186/s43019-023-00209-y.
 - **2026 two-stage YOLOv8 framework:** Jiang et al. report 28 landmarks and 18 alignment parameters on 1,062 full-leg radiographs. The paper is recent (December 2026); no public model weights or implementation were identified in this review. Potential author-contact candidate: https://doi.org/10.1007/s10278-026-02548-0.
 - **Lateral-knee YOLO instance segmentation:** a public trained model exists, but it targets lateral knee radiographs and femoral condyles/patella/tibia, not bilateral standing AP full-length alignment. Exclude from the LLAA Lower Limb model list because its view/task mismatch is substantial.
+
+
+## Stitching assistance and model boundaries
+
+The current pretrained full-length models are not used to register separate proximal, middle and distal exposures. Their documented input is a complete bilateral full-length radiograph; applying them to isolated stations would be an unsupported domain shift and could create false confidence in a stitch.
+
+The desktop workflow now includes an adjacent **Review stitch pairs** view. It presents each consecutive exposure pair and the edge bands used by the constrained station matcher (bottom of the proximal exposure and top of the distal exposure). This is a radiologist/operator visual QA aid, not an automatic overlap detector. Stitching is blocked if the anatomical ordering prompt is cancelled.
+
+Registration priority remains:
+1. Use DICOM patient-plane geometry only when all required geometry is present and internally consistent.
+2. Otherwise use constrained pairwise similarity registration on the confirmed adjacent exposure order.
+3. Reject a join when registration diagnostics fail; do not force a mosaic or treat feature-based placement as clinical measurement geometry.
+
+Future AI assistance for station classification or anatomy-guided registration requires a dedicated, radiologist-reviewed station dataset and patient-level validation. The current ETRO and YouOnlyLiftOnce models are not validated for this purpose.
