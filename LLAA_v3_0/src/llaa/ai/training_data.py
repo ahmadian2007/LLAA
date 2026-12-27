@@ -62,6 +62,8 @@ def read_manifest(path: str | Path) -> list[dict[str, Any]]:
             raise FileNotFoundError(f"{manifest_path}:{line_number}: image not found: {image_path}")
         item["_image_path"] = str(image_path)
         item["_manifest_line"] = line_number
+        if "split" in item and item["split"] not in {"train", "validation", "test", "external"}:
+            raise ValueError(f"{manifest_path}:{line_number}: invalid split {item['split']!r}")
         item["_image_sha256"] = _sha256(image_path)
         identity = item.get("image_id") or item["_image_sha256"]
         if identity in seen:
@@ -85,7 +87,22 @@ def read_manifest(path: str | Path) -> list[dict[str, Any]]:
 
 
 def patient_split(records: list[dict[str, Any]], seed: int = 2026) -> dict[str, list[dict[str, Any]]]:
-    """Deterministic 80/10/10 patient split; a patient can occur in one split only."""
+    """Use official source splits when complete; otherwise make a deterministic patient split."""
+    declared = {r.get("split") for r in records}
+    if declared - {None}:
+        if None in declared:
+            raise ValueError("Manifest mixes declared and missing split fields.")
+        assigned: dict[str, set[str]] = {}
+        for row in records:
+            assigned.setdefault(row["patient_id"], set()).add(row["split"])
+        conflicts = {patient: values for patient, values in assigned.items() if len(values) > 1}
+        if conflicts:
+            raise ValueError(f"Patient leakage across declared splits: {conflicts}")
+        return {
+            "train": [r for r in records if r["split"] == "train"],
+            "validation": [r for r in records if r["split"] == "validation"],
+            "test": [r for r in records if r["split"] == "test"],
+        }
     patients = sorted({r["patient_id"] for r in records},
                       key=lambda value: hashlib.sha256(f"{seed}:{value}".encode()).hexdigest())
     if len(patients) < 3:
