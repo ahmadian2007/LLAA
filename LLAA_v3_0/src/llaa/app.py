@@ -1193,9 +1193,11 @@ class MainWindow(QMainWindow):
         <p><b>Integrated in this build</b></p>
         <ul>
           <li><b>ETRO-MIT Lnd-Sgm (2025):</b> landmark probability maps and ROI detection.
-          Run from AI research. Research-only; pretrained weights have CC BY-NC-SA 4.0 terms.</li>
-          <li><b>YouOnlyLiftOnce U-Net:</b> femur/tibia contour masks. Adapter and overlay are integrated;
-          a compatible local state-dict checkpoint is still required. Research-only.</li>
+          LLAA can download and hash-verify its four checkpoints on first use. Research-only;
+          pretrained weights have CC BY-NC-SA 4.0 terms.</li>
+          <li><b>YouOnlyLiftOnce U-Net:</b> femur/tibia contour masks. LLAA can retrieve an upstream
+          checkpoint, convert its serialized PyTorch model once to a safe state dictionary, and
+          cache it locally. Research-only.</li>
         </ul>
         <p><b>Public weights found; integration pending</b></p>
         <ul>
