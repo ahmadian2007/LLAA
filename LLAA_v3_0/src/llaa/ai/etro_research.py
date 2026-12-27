@@ -219,7 +219,7 @@ class ETROResearchPipeline(LandmarkSuggestionProvider):
                 candidates_by_region, image_width=w, image_height=h
             )
         except ValueError as exc:
-            self.last_roi_diagnostics = {
+            self.last_roi_diagnostics = getattr(exc, "diagnostics", None) or {
                 "error": str(exc),
                 "raw_top_scores": {
                     ROI_LABELS[label]: [round(v, 5) for v in sorted(values, reverse=True)[:8]]
