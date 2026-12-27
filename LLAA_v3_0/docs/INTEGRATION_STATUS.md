@@ -83,3 +83,15 @@ Use the segmentation as an anatomical prior for a separately implemented, geomet
 - Added unit tests for manifest validation, rejection of unreviewed/unknown labels, patient-level split isolation, and aspect-preserving coordinate transforms.
 - This is a new baseline architecture, not fine-tuning of CPAK, SGR, ETRO or YouOnlyLiftOnce. Their architectures, label conventions and preprocessing differ and need separate adapters and validated checkpoints.
 - No training run has been performed: no verified, licensed, radiologist-reviewed image/landmark dataset has yet been supplied or placed in a local manifest. CI has not yet reported a run for these new commits. The training script is an initial research scaffold; augmentation, calibrated physical/angle metrics, external validation and production inference integration remain outstanding.
+
+
+## LLRFormer gated dataset preparation (2026-12-27)
+
+- Reviewed the dataset card and the upstream LLRFormer repository implementation. The cohort is arranged as LabelMe JSON annotations paired with JPEG/PNG images in train/val/test and optional external folders; point shapes use their single coordinate and circle shapes use the first (centre) coordinate.
+- Added an annotation inventory script and a conservative importer requiring an explicit source-label-to-LLAA mapping and a separate pseudonymous image-stem-to-patient-ID CSV.
+- Import preserves the dataset's declared train/validation/test/external partitions and rejects patient leakage. Training split logic now honours declared source partitions instead of randomly re-splitting them.
+- Imported labels are marked source_annotated_pending_adjudication and are deliberately rejected by the training loader. A radiologist must verify the source label ontology, laterality/image-side mapping, and point positions before labels can be certified for LLAA training.
+- Source labels are not assumed to be equivalent to LLAA's canonical landmarks. Only explicit, one-to-one mappings to the 12 LLAA landmark types per side are permitted. Unmapped labels remain ignored and are inventoried.
+- Dataset files remain local; no gated files were downloaded by LLAA or uploaded. The dataset card lists license as other, so permitted research, commercial, and redistribution use must be confirmed from the accepted terms and authors.
+- Dataset images are JPEG/PNG and do not provide original DICOM geometry; this cohort can support pixel-coordinate pretraining only unless independent physical calibration metadata is available.
+- No training run has occurred yet. Access acceptance is confirmed by the user, but the dataset files have not been supplied to the local runtime and no reviewed manifest exists.
