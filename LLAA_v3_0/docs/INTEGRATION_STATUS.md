@@ -50,3 +50,25 @@ Updated: 2026-12-27
 - Checkpoint loading uses `torch.load(weights_only=True)`, records SHA-256, reads architecture dimensions from the training checkpoint args, and performs strict state-dict loading. No model weights are bundled or downloaded; user must select a checkpoint. Upstream repository currently has no published checkpoint in its tracked model directories.
 - Added coordinate mapping tests for both image halves, flip-back, source offsets, output shape, and review-state safety.
 - **Limitations:** no real checkpoint available to test model graph/checkpoint compatibility or prediction quality; upstream test metric implementation uses assumed image dimensions and reports pixel errors, so its public 1.8 mm claim is not independently reproduced here. No clinical validation. Odd image widths are rejected because upstream training/inference assumes equal-width halves. Cloud backend is not reused.
+
+
+## YouOnlyLiftOnce end-to-end pipeline audit (2026-12-27)
+
+The supplied `YouOnlyLiftOnce/Bone-Segmentation-and-Knee-Alignment-Analysis` repository is the same source already used by LLAA's YouOnlyLiftOnce segmentation adapter; it is not a new independent model. Its upstream repository contains the modified U-Net, the alternate `exp_1_128x1024_dc_b=8_model.pth` checkpoint, sample OAI images/masks, and the morphological post-processing code. There is no repository LICENSE file. The user has separately confirmed permission from the rights holder for LLAA's use and modification of the source; retain that permission record and do not infer dataset redistribution rights from it.
+
+### What LLAA reuses today
+- U-Net topology and three-class output, with a state-dict-only local inference path.
+- Bilateral split, second-half horizontal flip, resize to 256 px total width, unilateral 128 px crops, vertical padding to 1024 px and CLAHE.
+- Provider channel semantics reconstructed from `json2mask.py` (OpenCV BGR mask write) plus `dataset.py` (PIL RGB mask read): output channel 0=tibia, 1=femur, 2=background. LLAA remaps this explicitly to its stable mask encoding.
+- Source-grid restoration, per-checkpoint SHA-256 provenance, CPU/CUDA inference and unreviewed segmentation overlay.
+
+### Why the upstream morphology/HKA code is not ported as a clinical landmark provider
+- Femoral-head localization selects a maximum-inscribed-circle point inside a bounding-box-percentage ROI. It does not segment or identify the femoral head contour explicitly; the ROI can include non-head femoral structures or be displaced by unusual anatomy, cropping, implants or segmentation errors.
+- Femoral/tibial knee and ankle points are selected from intersections between a single first-degree polynomial fitted to bone contour pixels and the mask contour. The fitting procedure trims a fixed fraction of contour *points*, not a defined anatomical shaft region, and is sensitive to contour density, disconnected components, segmentation defects and deformity.
+- The resulting points are extrema along the image row axis, not direct identifications of the femoral intercondylar notch, tibial interspinous groove, tibial joint-line midpoint or ankle plafond. It does not supply LLAA's medial/lateral joint-line endpoints or proximal/distal shaft landmarks.
+- The HKA function operates on pixel vectors without using DICOM PixelSpacing or patient-space direction cosines. This can produce angular bias when pixel spacing is anisotropic or image geometry is oblique. It also lacks explicit guards for zero-length vectors and a clamped cosine argument.
+- The validation script selects the SIDE==1/right-side ground-truth dictionary for its comparison and reports summary error statistics and a paired t-test; a non-significant paired t-test is not an agreement analysis. It does not establish bilateral performance, calibration robustness or clinical validity for LLAA.
+- Therefore LLAA currently uses this project for dense femur/tibia segmentation only. Do not silently convert its morphology-derived points into canonical landmarks or use its HKA output in reports.
+
+### Recommended next use
+Use the segmentation as an anatomical prior for a separately implemented, geometry-aware landmark proposal stage. Candidate extraction should use connected-component and contour quality checks, anatomical ROI constraints, patient-space coordinates, and explicit abstention when the head/knee/ankle region is ambiguous. Keep the current radiologist review workflow. Evaluate each landmark independently against a local, adjudicated reference set before enabling it in automatic placement.
