@@ -25,7 +25,7 @@ def transform(source_id, x, method):
 def test_stitch_sequence_composes_original_source_transforms(monkeypatch):
     calls = 0
 
-    def fake_stitch_pair(base, moving):
+    def fake_stitch_pair(base, moving, station_mode=False):
         nonlocal calls
         calls += 1
         pixels = np.ones((10, 20 + calls), dtype=np.float32)
