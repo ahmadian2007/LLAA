@@ -1377,7 +1377,10 @@ class MainWindow(QMainWindow):
 
     def run_automatic_landmark_placement(self):
         """Run the currently integrated local landmark-suggestion provider."""
-        if self.current_view_id in self.locked_views:
+        target_view_id = (
+            self.images[0].source_id if len(self.images) == 1 else self.current_view_id
+        )
+        if target_view_id in self.locked_views:
             answer = QMessageBox.question(
                 self, "Annotations are locked",
                 "The current image annotations are locked. Unlock them and run automatic placement?",
@@ -1458,7 +1461,6 @@ class MainWindow(QMainWindow):
                     if not selected:
                         return
                     weights_dir = Path(selected)
-                    resolve_sgr_weights(weights_dir)
             else:
                 selected = QFileDialog.getExistingDirectory(
                     self, "Select SGR Weights folder", str(default_weights),
@@ -1466,7 +1468,16 @@ class MainWindow(QMainWindow):
                 if not selected:
                     return
                 weights_dir = Path(selected)
-                resolve_sgr_weights(weights_dir)
+
+        try:
+            resolve_sgr_weights(weights_dir)
+        except Exception as exc:
+            QMessageBox.critical(
+                self, "Invalid SGR weights folder",
+                "The selected folder does not contain all five expected SGR checkpoints.\\n\\n"
+                f"{exc}",
+            )
+            return
 
         try:
             from llaa.ai.sgr_research import SGRResearchPipeline
