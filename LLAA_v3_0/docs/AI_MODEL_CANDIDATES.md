@@ -1,6 +1,6 @@
 # LLAA AI model candidates and integration decision
 
-Last reviewed: 2026-12-27
+Last reviewed: 2026-12-27 (expanded pretrained-model availability review)
 
 This document distinguishes **bone-contour segmentation**, **landmark heatmap segmentation**, and **general X-ray foundation models**. They are different tasks and must not be described as interchangeable.
 
@@ -24,7 +24,18 @@ This document distinguishes **bone-contour segmentation**, **landmark heatmap se
 - LLAA status: adapter exists in `src/llaa/ai/etro_research.py`; architecture in `etro_unet.py`; setup instructions in `ETRO_MODEL_SETUP.md`. Weights are not bundled, are hash-checked locally, and predictions remain unapproved.
 - Important distinction: these are landmark heat/probability maps, not dense anatomical contours of the entire femur and tibia.
 
-## Candidate 2 — YouOnlyLiftOnce modified U-Net bone segmentation (adapter and UI integrated; checkpoint validation pending)
+## Candidate 2 — ETRO-MIT SGR family (public pretrained weights; integration candidate)
+
+- Code: https://github.com/ETRO-MIT/LowerLimbMalalignment-SGR
+- Weights: https://huggingface.co/samador7/sgr-lnd-det-v1
+- Paper: Sanchez et al., *Segmentation-guided coordinate regression for robust landmark detection on X-rays: application to automated assessment of lower limb alignment*, IEEE Access 2024, DOI: 10.1109/ACCESS.2024.3391234.
+- Available trained components: Faster R-CNN ROI detector (hip, femoral diaphysis, knee, ankle); hip, knee and ankle landmark models for segmentation probability maps, heatmap regression, coordinate regression and SGR; a femoral-diaphysis segmentation model.
+- Output schema: hip 1 landmark, knee 5 landmarks, ankle 2 landmarks. The model card documents 512×512 crops and 3-channel inputs; outputs are crop-coordinate probability maps or landmark coordinates that must be transformed back to original-image coordinates.
+- License: inference source Apache-2.0; pretrained weights CC BY-NC-SA 4.0. Preserve attribution and share-alike terms; non-commercial restriction applies. Research-only and explicitly not clinically validated by the authors.
+- Compatibility cautions: upstream uses Python 3.9.12, PyTorch 2.2.2, Torchvision 0.17.2 and SimpleITK; model construction references ImageNet VGG16 initialization, so LLAA must prevent runtime network downloads and load the complete trained state dict locally. Upstream notes cropping/preprocessing and downstream post-processing are not fully implemented in the repository.
+- LLAA status: not yet wired into the desktop inference workflow. This is the highest-priority additional full-length landmark model family to adapt and test. Keep it separate from the already integrated 2025 ETRO Lnd-Sgm model.
+
+## Candidate 3 — YouOnlyLiftOnce modified U-Net bone segmentation (adapter and UI integrated; checkpoint validation pending)
 
 - Repository: https://github.com/YouOnlyLiftOnce/Bone-Segmentation-and-Knee-Alignment-Analysis
 - Model checkpoint referenced by upstream README: `exp_1_128x1024_dc_model.pth` (external SharePoint download).
@@ -36,7 +47,7 @@ This document distinguishes **bone-contour segmentation**, **landmark heatmap se
 - License/permission: the public repository has no LICENSE file. The user has confirmed complete permission from the rights holder for use, modification, and LLAA integration. Retain the written permission/provenance record and verify any third-party dataset restrictions before redistribution.
 - LLAA integration: a separate local adapter and U-Net architecture are being added. The adapter accepts only a safe `state_dict` checkpoint, uses no cloud calls, restores the masks to original source-pixel coordinates, and keeps outputs as unreviewed segmentation overlays. The upstream whole-model pickle is intentionally not loaded by the application.
 
-## Candidate 3 — Raylytic / Tübingen full-leg segmentation and landmark pipeline
+## Candidate 4 — Raylytic / Tübingen full-leg segmentation and landmark pipeline
 
 - Paper: Erne et al., *Automated Artificial Intelligence-Based Assessment of Lower Limb Alignment Validated on Weight-Bearing Pre- and Postoperative Full-Leg Radiographs*, Diagnostics 2022, DOI: 10.3390/diagnostics12112679.
 - Task: Mask R-CNN segmentation of femur, fibula, tibia, talus and implants; region-specific U-Net landmark models.
@@ -44,13 +55,14 @@ This document distinguishes **bone-contour segmentation**, **landmark heatmap se
 - Public weights/code: no downloadable model weights or implementation identified in the reviewed public article/repository search.
 - Recommendation: a strong research reference and potential author-contact candidate, but not currently an installable model.
 
-## Candidate 4 — SKELEX musculoskeletal X-ray foundation model
+## Candidate 5 — SKELEX musculoskeletal X-ray foundation model
 
 - Code: https://github.com/skhoha/SKELEX
 - Weights: https://huggingface.co/skhoha/SKELEX
 - Task: masked-autoencoder pretraining on musculoskeletal radiographs; provides image representations/reconstruction and anomaly maps.
 - Not a ready-made bone segmentation or lower-limb station classifier. It would require downstream annotation and fine-tuning.
-- Recommendation: consider later as an encoder for a station classifier or segmentation model if its exact checkpoint license and redistribution terms are suitable. Not the first model to add for current stitching tests.
+- License: CC BY-NC-ND 4.0 for code/model weights. The weights are publicly available, but the NoDerivatives condition makes adapted/fine-tuned downstream use or redistribution unsuitable without separate permission. Do not integrate it into a modified LLAA task model unless the rights holder grants additional permission.
+- Recommendation: keep it in the research inventory only. It is not a ready-made segmentation or alignment model and is not suitable for current stitching tests.
 
 ## Recommended LLAA testing plan
 
@@ -64,7 +76,14 @@ This document distinguishes **bone-contour segmentation**, **landmark heatmap se
 - If permission is not granted, do not integrate that checkpoint.
 - If permission is granted, build a separate local adapter and preserve original pixel geometry. First test on full-length images matching its training format.
 
-### Phase C — station-specific anatomy model
+### Phase C — integrate ETRO-MIT SGR
+- Implement the published ROI detector and region-specific landmark heads as a separate optional backend.
+- Download checkpoints only from the authors' Hugging Face repository after the user explicitly initiates a local download; pin revisions and record SHA-256 hashes.
+- Reproduce the authors' crop/resampling/intensity pipeline and invert every crop/resize transform back to the original source pixel coordinate system.
+- Keep SGR probability maps and coordinates as suggestions; require radiologist review before any landmark is accepted.
+- Verify no network download occurs during model construction/inference and test CPU-only operation.
+
+### Phase D — station-specific anatomy model
 For the user's multi-exposure workflow, create a small radiologist-reviewed dataset labelled by exposure station: proximal (pelvis/hip), middle (knee), distal (ankle), plus uncertain/partial coverage. Train/evaluate a station classifier or ROI/segmentation detector using patient-level splits. Keep confidence and an abstain/unknown class. The classifier should propose order only; the user can correct it.
 
 ### Safety and provenance
@@ -72,3 +91,11 @@ For the user's multi-exposure workflow, create a small radiologist-reviewed data
 - Never let AI silently reorder, stitch, approve landmarks, or authorize measurements.
 - Validate on held-out local cases and compare against radiologist-reviewed labels.
 - Do not use any of these research models for clinical decisions without the appropriate clinical validation and regulatory pathway.
+
+
+## Additional availability checks (not currently LLAA backends)
+
+- **YARLA (Tack et al., 2021):** a YOLOv4 ROI detector plus ResNet landmark regressors for full-leg radiographs. The paper reports strong research performance, but no official public inference repository or downloadable trained checkpoint was identified in this review. Contact the authors if a checkpoint is desired. See https://doi.org/10.1016/j.cmpb.2021.106080.
+- **SNUH enhanced full-leg model (Kim et al., 2023):** trained on more than 10,000 radiographs and uses region-specific hip/knee/ankle keypoint models. A public paper is available, but no official public pretrained checkpoint was identified. Potential author-contact candidate: https://doi.org/10.1186/s43019-023-00209-y.
+- **2026 two-stage YOLOv8 framework:** Jiang et al. report 28 landmarks and 18 alignment parameters on 1,062 full-leg radiographs. The paper is recent (December 2026); no public model weights or implementation were identified in this review. Potential author-contact candidate: https://doi.org/10.1007/s10278-026-02548-0.
+- **Lateral-knee YOLO instance segmentation:** a public trained model exists, but it targets lateral knee radiographs and femoral condyles/patella/tibia, not bilateral standing AP full-length alignment. Exclude from the LLAA Lower Limb model list because its view/task mismatch is substantial.
