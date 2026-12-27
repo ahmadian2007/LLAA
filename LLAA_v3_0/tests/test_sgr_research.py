@@ -61,3 +61,17 @@ def test_sgr_rejects_bad_coordinate_shape_and_invalid_side():
             (50, 50), (1, 2, 3, 4, 5, 6, 7, 8, 9, 10), (1, 2, 3, 4),
             model_id="test",
         )
+
+
+def test_sgr_asset_resolver_requires_all_five_checkpoints(tmp_path):
+    from llaa.ai.sgr_assets import SGR_WEIGHT_RELATIVE_PATHS, resolve_sgr_weights
+
+    for relative in SGR_WEIGHT_RELATIVE_PATHS.values():
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"test")
+    resolved = resolve_sgr_weights(tmp_path)
+    assert set(resolved) == {"roi", "hip", "knee", "ankle", "diaphysis"}
+    (tmp_path / SGR_WEIGHT_RELATIVE_PATHS["diaphysis"]).unlink()
+    with pytest.raises(FileNotFoundError):
+        resolve_sgr_weights(tmp_path)
