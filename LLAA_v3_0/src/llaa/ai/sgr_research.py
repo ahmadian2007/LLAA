@@ -405,7 +405,13 @@ class SGRResearchPipeline(LandmarkSuggestionProvider):
                 with torch.no_grad():
                     probability_maps, coordinates = self.models[model_key](tensor)
                 values = coordinates[0].detach().cpu().numpy().astype(float).tolist()
-                probability = torch.sigmoid(probability_maps[0]).detach().cpu().numpy()
+                # Upstream UNet16 returns raw logits for one-channel Femur,
+                # but log_softmax for multi-channel Knee/Ankle. Convert each
+                # according to its actual head contract for diagnostics only.
+                if model_key in {"knee", "ankle"}:
+                    probability = torch.exp(probability_maps[0]).detach().cpu().numpy()
+                else:
+                    probability = torch.sigmoid(probability_maps[0]).detach().cpu().numpy()
                 predictions[model_key] = values
                 self.last_prediction_diagnostics.append({
                     "side": side,
