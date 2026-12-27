@@ -705,6 +705,12 @@ class MainWindow(QMainWindow):
             button.clicked.connect(lambda checked=False, n=count: self._show_multi_image_view(n))
             multi_view_controls.addWidget(button)
             self.multi_view_buttons.append(button)
+        stitch_review_button = QPushButton("Review stitch pairs")
+        stitch_review_button.setToolTip(
+            "Inspect each adjacent proximal-to-distal exposure pair and the edge bands used by the stitcher."
+        )
+        stitch_review_button.clicked.connect(self._show_stitch_pair_review)
+        multi_view_controls.addWidget(stitch_review_button)
         layout.addLayout(multi_view_controls)
         view_controls = QHBoxLayout()
         zoom_in_button = QPushButton("Zoom +")
@@ -1014,6 +1020,101 @@ class MainWindow(QMainWindow):
         if len(self.images) > count:
             note = QLabel(f"Showing {count} of {len(self.images)} exposures in the confirmed top-to-bottom order.")
             grid.addWidget(note, rows, 0, 1, columns)
+        dialog.exec()
+
+    def _show_stitch_pair_review(self):
+        """Review consecutive exposures and the edge regions used for registration."""
+        if len(self.images) < 2:
+            QMessageBox.information(self, "Stitch pair review", "Load at least two exposures first.")
+            return
+
+        dialog = QDialog(self)
+        dialog.setWindowTitle("LLAA — adjacent stitch-pair review")
+        dialog.resize(1180, 900)
+        layout = QVBoxLayout(dialog)
+        selector_row = QHBoxLayout()
+        selector_row.addWidget(QLabel("Adjacent pair"))
+        selector = QComboBox()
+        for index in range(len(self.images) - 1):
+            upper, lower = self.images[index], self.images[index + 1]
+            selector.addItem(
+                f"{index + 1}: {upper.path.name}  →  {lower.path.name}", index
+            )
+        selector_row.addWidget(selector, 1)
+        layout.addLayout(selector_row)
+
+        full_row = QGridLayout()
+        upper_title, lower_title = QLabel(), QLabel()
+        upper_view, lower_view = QLabel(), QLabel()
+        for label in (upper_title, lower_title):
+            label.setWordWrap(True)
+        for label in (upper_view, lower_view):
+            label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            label.setMinimumSize(500, 360)
+            label.setStyleSheet("QLabel { background: #171d24; border: 1px solid #536170; }")
+        full_row.addWidget(upper_title, 0, 0)
+        full_row.addWidget(lower_title, 0, 1)
+        full_row.addWidget(upper_view, 1, 0)
+        full_row.addWidget(lower_view, 1, 1)
+        layout.addLayout(full_row, 1)
+
+        edge_title = QLabel(
+            "Expected registration bands: bottom of proximal exposure ↔ top of distal exposure"
+        )
+        edge_title.setWordWrap(True)
+        layout.addWidget(edge_title)
+        edge_row = QGridLayout()
+        upper_edge_view, lower_edge_view = QLabel(), QLabel()
+        for label in (upper_edge_view, lower_edge_view):
+            label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            label.setMinimumSize(500, 180)
+            label.setStyleSheet("QLabel { background: #171d24; border: 1px solid #536170; }")
+        edge_row.addWidget(QLabel("Proximal exposure — bottom 40%"), 0, 0)
+        edge_row.addWidget(QLabel("Distal exposure — top 40%"), 0, 1)
+        edge_row.addWidget(upper_edge_view, 1, 0)
+        edge_row.addWidget(lower_edge_view, 1, 1)
+        layout.addLayout(edge_row)
+
+        def display(image, target, crop=None, max_size=(540, 560)):
+            array = image.pixels
+            if crop == "bottom":
+                array = array[int(array.shape[0] * 0.60):, :]
+            elif crop == "top":
+                array = array[:int(array.shape[0] * 0.40), :]
+            display_array = (
+                raster_display_uint8(array) if image.metadata.get("modality") == "RASTER"
+                else dicom_display_uint8(array, image.metadata)
+            )
+            height, width = display_array.shape
+            qimg = QImage(
+                display_array.data, width, height, width, QImage.Format.Format_Grayscale8
+            ).copy()
+            target.setPixmap(QPixmap.fromImage(qimg).scaled(
+                max_size[0], max_size[1], Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            ))
+
+        def update_pair(index):
+            upper, lower = self.images[index], self.images[index + 1]
+            upper_title.setText(f"PROXIMAL / UPPER — {upper.path.name}")
+            lower_title.setText(f"DISTAL / LOWER — {lower.path.name}")
+            display(upper, upper_view)
+            display(lower, lower_view)
+            display(upper, upper_edge_view, "bottom", (540, 180))
+            display(lower, lower_edge_view, "top", (540, 180))
+
+        selector.currentIndexChanged.connect(update_pair)
+        update_pair(0)
+        note = QLabel(
+            "This is a visual review aid, not an automatic overlap detector. "
+            "Confirm that the two highlighted edge regions contain the same anatomy before stitching. "
+            "The stitcher still rejects weak or inconsistent registration."
+        )
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        close_button = QPushButton("Close")
+        close_button.clicked.connect(dialog.accept)
+        layout.addWidget(close_button)
         dialog.exec()
 
     def run_stitch(self):
