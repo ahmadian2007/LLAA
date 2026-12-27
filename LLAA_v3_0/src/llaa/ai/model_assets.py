@@ -26,9 +26,18 @@ ETRO_SHA256 = {
     "knee": "84ec3fa4fb88df535deaeaaffc32f86aa63f869a76af306b3fa9bb152ebba4bc",
     "ankle": "e3f9e7ebef6b2c0512ccd804c9b52673d8af71f17fb8ea483d42908d2b665d46",
 }
-YOLO_UPSTREAM_URL = (
-    "https://anu365-my.sharepoint.com/:u:/g/personal/"
-    "u7150030_anu_edu_au/EYLouhWPc4dGioWkMuCVkA8Bm4jM09wNI_qoloC1wtoTPw?e=IrTCa3"
+YOLO_UPSTREAM_URLS = (
+    (
+        "https://anu365-my.sharepoint.com/:u:/g/personal/"
+        "u7150030_anu_edu_au/EYLouhWPc4dGioWkMuCVkA8Bm4jM09wNI_qoloC1wtoTPw?e=IrTCa3",
+        "exp_1_128x1024_dc_model.pth",
+    ),
+    (
+        "https://raw.githubusercontent.com/YouOnlyLiftOnce/"
+        "Bone-Segmentation-and-Knee-Alignment-Analysis/master/"
+        "exp_1_128x1024_dc_b%3D8_model.pth",
+        "exp_1_128x1024_dc_b=8_model.pth",
+    ),
 )
 
 
@@ -102,37 +111,50 @@ def download_etro_weights(destination: str | Path | None = None) -> dict[str, Pa
 
 
 def download_yol_checkpoint(destination: str | Path | None = None) -> Path:
-    """Download the upstream YouOnlyLiftOnce checkpoint to the local model cache."""
+    """Download an upstream YouOnlyLiftOnce checkpoint to the local model cache.
+
+    The original README's SharePoint link is tried first. If it is unavailable,
+    use the alternate checkpoint committed in the upstream GitHub repository.
+    The returned filename records which provider artifact was acquired.
+    """
     folder = Path(destination) if destination else default_models_dir() / "youonlyliftonce"
     folder.mkdir(parents=True, exist_ok=True)
-    target = folder / "exp_1_128x1024_dc_model.pth"
-    if target.is_file() and target.stat().st_size > 1024:
-        return target
-    temporary = target.with_suffix(target.suffix + ".download")
-    request = urllib.request.Request(
-        YOLO_UPSTREAM_URL,
-        headers={"User-Agent": "LLAA-research-model-setup/3.0"},
+    errors = []
+    for url, filename in YOLO_UPSTREAM_URLS:
+        target = folder / filename
+        if target.is_file() and target.stat().st_size > 1024:
+            return target
+        temporary = target.with_suffix(target.suffix + ".download")
+        request = urllib.request.Request(
+            url, headers={"User-Agent": "LLAA-research-model-setup/3.0"}
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=90) as response, temporary.open("wb") as out:
+                content_type = response.headers.get("Content-Type", "")
+                out.write(response.read(4))
+                shutil.copyfileobj(response, out)
+            if temporary.stat().st_size < 1024:
+                raise RuntimeError("Provider returned an unexpectedly small file.")
+            with temporary.open("rb") as stream:
+                signature = stream.read(4)
+            if signature not in (
+                b"PK\\x03\\x04", b"\\x80\\x02", b"\\x80\\x03",
+                b"\\x80\\x04", b"\\x80\\x05",
+            ):
+                raise RuntimeError(
+                    "Provider response is not a recognized PyTorch checkpoint "
+                    f"(Content-Type: {content_type or 'unknown'})."
+                )
+            temporary.replace(target)
+            return target
+        except Exception as exc:
+            temporary.unlink(missing_ok=True)
+            errors.append(f"{filename}: {exc}")
+    raise RuntimeError(
+        "Could not download a YouOnlyLiftOnce checkpoint from either upstream location. "
+        "The SharePoint share may require access, and the GitHub raw download may be blocked. "
+        "Select the original provider checkpoint manually.\n" + "\n".join(errors)
     )
-    try:
-        with urllib.request.urlopen(request, timeout=60) as response, temporary.open("wb") as out:
-            content_type = response.headers.get("Content-Type", "")
-            first = response.read(4)
-            out.write(first)
-            shutil.copyfileobj(response, out)
-        if temporary.stat().st_size < 1024:
-            raise RuntimeError("The upstream download returned an unexpectedly small file.")
-        with temporary.open("rb") as stream:
-            signature = stream.read(4)
-        if signature not in (b"PK\\x03\\x04", b"\\x80\\x02", b"\\x80\\x03", b"\\x80\\x04", b"\\x80\\x05"):
-            raise RuntimeError(
-                "The SharePoint link did not return a PyTorch checkpoint "
-                f"(Content-Type: {content_type or 'unknown'}). It may require browser sign-in."
-            )
-        temporary.replace(target)
-        return target
-    except Exception:
-        temporary.unlink(missing_ok=True)
-        raise
 
 
 def convert_yol_checkpoint(source: str | Path, destination: str | Path | None = None) -> Path:
