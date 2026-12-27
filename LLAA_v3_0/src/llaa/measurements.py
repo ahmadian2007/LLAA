@@ -58,7 +58,6 @@ def calculate_side(points, spacing=None, side="Right", pixel_preview=False, cali
     required=("hip","femoral_knee","tibial_knee","ankle","femur_shaft_prox",
               "femur_shaft_dist","tibia_shaft_prox","tibia_shaft_dist",
               "df_med","df_lat","tp_med","tp_lat")
-    missing=[k for k in required if k not in points]
     raw={}
     unreviewed=[]
     for key, value in points.items():
