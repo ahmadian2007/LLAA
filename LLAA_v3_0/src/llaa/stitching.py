@@ -235,6 +235,16 @@ def _stitch_sequence_from_patient_geometry(
         if np.any(spacing <= 0):
             raise RuntimeError(f"{image.path.name}: DICOM PixelSpacing is not positive.")
         u, v = orientation[:3], orientation[3:]
+        u_norm, v_norm = float(np.linalg.norm(u)), float(np.linalg.norm(v))
+        if (
+            not np.isclose(u_norm, 1.0, atol=1e-3)
+            or not np.isclose(v_norm, 1.0, atol=1e-3)
+            or abs(float(np.dot(u, v))) > 1e-3
+        ):
+            raise RuntimeError(
+                f"{image.path.name}: ImageOrientationPatient direction cosines "
+                "are not orthonormal."
+            )
         normal = np.cross(u, v)
         normal_norm = float(np.linalg.norm(normal))
         if normal_norm <= 1e-8:
@@ -400,7 +410,11 @@ def stitch_sequence(images: list[SourceImage]) -> StitchResult:
     source_quality = [None]
     for index in range(1, len(images)):
         pair = stitch_pair(images[index - 1], images[index])
-        pair_diagnostics.append(dict(pair.diagnostics))
+        pair_diagnostics.append({
+            **pair.diagnostics,
+            "base_source_id": images[index - 1].source_id,
+            "moving_source_id": images[index].source_id,
+        })
         if not pair.accepted:
             raise RuntimeError(
                 f"Registration failed between exposures {index} and {index + 1}. "
