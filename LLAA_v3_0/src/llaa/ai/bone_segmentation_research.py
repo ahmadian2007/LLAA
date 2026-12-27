@@ -23,9 +23,25 @@ from llaa.ai.youonlyliftonce_unet import YouOnlyLiftOnceUNet
 MODEL_ID = "youonlyliftonce-bilateral-longleg-unet"
 INPUT_WIDTH = 128
 INPUT_HEIGHT = 1024
+# Provider mask construction writes BGR images with blue=background,
+# green=femur, red=tibia. Its Dataset reads those PNGs with PIL (RGB),
+# so argmax channels are: 0=tibia, 1=femur, 2=background. LLAA's
+# canonical overlay encoding is deliberately different.
+PROVIDER_CLASS_TIBIA = 0
+PROVIDER_CLASS_FEMUR = 1
+PROVIDER_CLASS_BACKGROUND = 2
 CLASS_BACKGROUND = 0
 CLASS_FEMUR = 1
 CLASS_TIBIA = 2
+
+
+def _provider_to_llaa_labels(predicted: np.ndarray) -> np.ndarray:
+    """Map upstream PIL/RGB channel classes to LLAA overlay classes."""
+    labels = np.zeros(predicted.shape, dtype=np.uint8)
+    labels[predicted == PROVIDER_CLASS_BACKGROUND] = CLASS_BACKGROUND
+    labels[predicted == PROVIDER_CLASS_FEMUR] = CLASS_FEMUR
+    labels[predicted == PROVIDER_CLASS_TIBIA] = CLASS_TIBIA
+    return labels
 
 
 @dataclass
@@ -158,7 +174,8 @@ class YouOnlyLiftOnceResearchPipeline:
                 logits = self.model(tensor)
                 if tuple(logits.shape[-2:]) != (INPUT_HEIGHT, INPUT_WIDTH):
                     raise RuntimeError(f"Unexpected model output shape: {tuple(logits.shape)}")
-                predicted = torch.argmax(logits, dim=1)[0].to("cpu").numpy().astype(np.uint8)
+                provider_classes = torch.argmax(logits, dim=1)[0].to("cpu").numpy().astype(np.uint8)
+                predicted = _provider_to_llaa_labels(provider_classes)
                 unpadded = predicted[top:top + resized_height, :]
                 if index == 1:
                     unpadded = cv2.flip(unpadded, 1)
@@ -175,7 +192,17 @@ class YouOnlyLiftOnceResearchPipeline:
             "provider_id": self.provider_id,
             "checkpoint_sha256": self.weights_sha256,
             "checkpoint_filename": self.checkpoint_filename,
+            "provider_class_map": {
+                "0": "tibia (red channel in upstream RGB mask)",
+                "1": "femur (green channel in upstream RGB mask)",
+                "2": "background (blue channel in upstream RGB mask)",
+            },
             "class_map": {"0": "background", "1": "femur", "2": "tibia"},
+            "class_mapping_note": (
+                "Upstream train.py contains a contradictory comment for class order; "
+                "the actual json2mask.py BGR PNG creation plus PIL Dataset RGB loading "
+                "establishes provider channels 0=tibia, 1=femur, 2=background."
+            ),
             "source_id": source.source_id,
             "source_filename": source.path.name,
             "pixel_spacing_mm": source.geometry.pixel_spacing,
