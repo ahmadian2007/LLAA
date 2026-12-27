@@ -110,6 +110,16 @@ def map_sgr_predictions(
     points = [
         candidate("hip", hip_xy, "Upstream femoral-head centre output; unreviewed AI suggestion.", hip_roi_xyxy),
         candidate(
+            "sgr_ankle_endpoint_a", (ankle_xy[0], ankle_xy[1]),
+            "First upstream ankle-line endpoint; medial/lateral orientation is not assigned.",
+            ankle_roi_xyxy,
+        ),
+        candidate(
+            "sgr_ankle_endpoint_b", (ankle_xy[2], ankle_xy[3]),
+            "Second upstream ankle-line endpoint; medial/lateral orientation is not assigned.",
+            ankle_roi_xyxy,
+        ),
+        candidate(
             "ankle",
             ((ankle_xy[0] + ankle_xy[2]) / 2.0, (ankle_xy[1] + ankle_xy[3]) / 2.0),
             "Midpoint of the two upstream ankle-line endpoints; unreviewed AI suggestion.",
