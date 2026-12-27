@@ -38,7 +38,7 @@ This document distinguishes **bone-contour segmentation**, **landmark heatmap se
 ## Candidate 3 — YouOnlyLiftOnce modified U-Net bone segmentation (adapter and UI integrated; checkpoint validation pending)
 
 - Repository: https://github.com/YouOnlyLiftOnce/Bone-Segmentation-and-Knee-Alignment-Analysis
-- Model checkpoint referenced by upstream README: `exp_1_128x1024_dc_model.pth` (external SharePoint download).
+- Model checkpoint referenced by upstream README: `exp_1_128x1024_dc_model.pth` (SharePoint link currently access-denied on verification). The upstream GitHub repository also commits an alternate `exp_1_128x1024_dc_b=8_model.pth` checkpoint, which LLAA uses as a fallback and records distinctly in provenance.
 - Task: femur and tibia contour segmentation on long-leg X-rays, followed by morphology-based axis/landmark extraction.
 - Data: OAI 12-month radiographs for training and OAI 36-month images for HKA validation, according to the repository README.
 - Reported internal test metrics in its README: Dice 0.972 and mIoU 0.980. These are author-reported results; the test-set composition and external generalization must be independently assessed.
