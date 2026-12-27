@@ -15,7 +15,7 @@ from PySide6.QtCore import Qt, Signal, QRectF
 from PySide6.QtGui import QAction, QImage, QPixmap, QPen, QBrush, QPainter, QPainterPath, QPainterPathStroker, QFont, QColor
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QGraphicsPixmapItem, QGraphicsScene, QGraphicsItem,
-    QGraphicsView, QMainWindow, QMessageBox, QSplitter, QTextEdit, QTableWidget, QTableWidgetItem,
+    QGraphicsView, QMainWindow, QMessageBox, QSplitter, QTextEdit, QTableWidget, QTableWidgetItem, QDialog, QGridLayout, QInputDialog,
     QVBoxLayout, QHBoxLayout, QWidget, QLabel, QCheckBox, QComboBox, QPushButton,
     QGraphicsEllipseItem, QGraphicsRectItem, QGraphicsSimpleTextItem, QGraphicsLineItem, QGraphicsPathItem, QListWidget, QListWidgetItem, QScrollArea,
 )
@@ -680,6 +680,17 @@ class MainWindow(QMainWindow):
         self.image_list = QListWidget()
         self.image_list.currentRowChanged.connect(self._select_source_image)
         layout.addWidget(self.image_list)
+        layout.addWidget(QLabel("Multi-image viewer"))
+        multi_view_controls = QHBoxLayout()
+        self.multi_view_buttons = []
+        for count in (1, 2, 3, 4):
+            button = QPushButton(str(count))
+            button.setFixedSize(42, 42)
+            button.setToolTip(f"Open {count}-image comparison layout")
+            button.clicked.connect(lambda checked=False, n=count: self._show_multi_image_view(n))
+            multi_view_controls.addWidget(button)
+            self.multi_view_buttons.append(button)
+        layout.addLayout(multi_view_controls)
         view_controls = QHBoxLayout()
         zoom_in_button = QPushButton("Zoom +")
         zoom_in_button.setToolTip("Zoom in (mouse wheel also works)")
@@ -823,7 +834,7 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(splitter)
         self._build_menu()
         self._log("LLAA 3.0 rewrite initialized. Patient data remain local.")
-        self._log("Load two or more exposures in acquisition order to test sequential constrained stitching.")
+        self._log("Load exposures in any order. Confirm their anatomical top-to-bottom order when prompted; AI ordering is not yet available without a validated local segmentation model.")
 
     def _build_menu(self):
         file_menu = self.menuBar().addMenu("&File")
@@ -866,23 +877,29 @@ class MainWindow(QMainWindow):
                 self._log(f"Loaded {Path(path).name}: {image.geometry.rows} × {image.geometry.columns}; calibration={image.geometry.calibration.status.value}")
             except Exception as exc:
                 self._log(f"FAILED {Path(path).name}: {exc}")
-        # Use distinct DICOM SeriesNumber values to recover station order,
-        # rather than relying on the file-dialog selection order.
-        series_numbers = [image.metadata.get("series_number") for image in loaded]
-        if (
-            len(loaded) > 1
-            and all(image.metadata.get("modality") == "DX" for image in loaded)
-            and all(number is not None for number in series_numbers)
-            and len(set(series_numbers)) == len(series_numbers)
-        ):
-            loaded.sort(key=lambda image: image.metadata["series_number"])
-            self._log(
-                "Ordered DX exposures by DICOM SeriesNumber: "
-                + " → ".join(
-                    f"{image.path.name} (Series {image.metadata['series_number']})"
-                    for image in loaded
+        # SeriesNumber and file-dialog order are not reliable anatomical ordering.
+        # Ask the operator to assign every exposure from proximal to distal.
+        if len(loaded) > 1:
+            remaining = list(loaded)
+            ordered = []
+            labels = ["TOP / PROXIMAL", "MIDDLE / KNEE", "BOTTOM / DISTAL"]
+            for rank in range(len(loaded)):
+                label = labels[rank] if rank < len(labels) else f"INTERMEDIATE {rank + 1}"
+                choices = [f"{image.path.name}  [{image.geometry.columns} × {image.geometry.rows}]" for image in remaining]
+                choice, accepted = QInputDialog.getItem(
+                    self, "Confirm anatomical station order",
+                    f"Select the {label} exposure (order {rank + 1} of {len(loaded)}), from top to bottom:",
+                    choices, 0, False,
                 )
-            )
+                if not accepted:
+                    ordered = []
+                    self._log("Anatomical ordering cancelled; import order retained and stitching will require review.")
+                    break
+                ordered.append(remaining.pop(choices.index(choice)))
+            if ordered:
+                loaded = ordered
+                self._log("Operator-confirmed anatomical order (top → bottom): " +
+                          " → ".join(image.path.name for image in loaded))
         self.images = loaded
         self.image_list.blockSignals(True)
         self.image_list.clear()
@@ -923,9 +940,41 @@ class MainWindow(QMainWindow):
         self._refresh_live_measurements()
         self._log(f"Viewing exposure {row + 1}/{len(self.images)}: {image.path.name}")
 
+    def _show_multi_image_view(self, count: int):
+        """Open a compact 1–4 source comparison grid without modifying source data."""
+        if not self.images:
+            QMessageBox.information(self, "Multi-image view", "Load radiographs first.")
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle(f"LLAA — {count}-image view")
+        dialog.resize(1100, 850)
+        grid = QGridLayout(dialog)
+        columns = 1 if count == 1 else 2
+        rows = (count + columns - 1) // columns
+        for index, image in enumerate(self.images[:count]):
+            display = (raster_display_uint8(image.pixels) if image.metadata.get("modality") == "RASTER"
+                       else dicom_display_uint8(image.pixels, image.metadata))
+            h, w = display.shape
+            qimg = QImage(display.data, w, h, w, QImage.Format.Format_Grayscale8).copy()
+            label = QLabel()
+            label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            label.setMinimumSize(320, 360)
+            label.setPixmap(QPixmap.fromImage(qimg).scaled(
+                500, 650, Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            ))
+            label.setToolTip(image.path.name)
+            label.setStyleSheet("QLabel { color: #e8edf2; background: #171d24; border: 1px solid #536170; }")
+            label.setText(image.path.name)
+            grid.addWidget(label, index // columns, index % columns)
+        if len(self.images) > count:
+            note = QLabel(f"Showing {count} of {len(self.images)} exposures in the confirmed top-to-bottom order.")
+            grid.addWidget(note, rows, 0, 1, columns)
+        dialog.exec()
+
     def run_stitch(self):
         if len(self.images) < 2:
-            QMessageBox.information(self, "Stitching", "Load at least two exposures in acquisition order.")
+            QMessageBox.information(self, "Stitching", "Load at least two exposures and confirm their anatomical top-to-bottom order.")
             return
         # Never leave a previous mosaic visible after a new failed attempt.
         self.mosaic = None
