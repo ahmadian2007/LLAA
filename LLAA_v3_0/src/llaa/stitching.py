@@ -77,6 +77,7 @@ def stitch_pair(
         # bottom-to-top or top-to-bottom edge bands instead.
         edge_fraction = 0.40
         candidates = []
+        attempt_diagnostics = []
         # SeriesNumber-sorted lower-limb DX stations are expected to progress
         # superior-to-inferior in image coordinates: the base station's bottom
         # overlaps the moving station's top. Do not let a high-scoring reverse
@@ -93,11 +94,20 @@ def stitch_pair(
                 mask_b_in[:int(b.shape[0] * (1.0 - edge_fraction)), :] = 0
             kp_a, des_a = detector.detectAndCompute(a, mask_a_in)
             kp_b, des_b = detector.detectAndCompute(b, mask_b_in)
+            attempt = {
+                "base_edge": base_edge, "moving_edge": moving_edge,
+                "base_keypoints": len(kp_a), "moving_keypoints": len(kp_b),
+            }
             if des_a is None or des_b is None:
+                attempt["rejection"] = "missing_descriptors"
+                attempt_diagnostics.append(attempt)
                 continue
             matches = matcher.knnMatch(des_b, des_a, k=2)
             good_candidate = [m[0] for m in matches if len(m) >= 2 and m[0].distance < 0.72 * m[1].distance]
+            attempt["ratio_test_matches"] = len(good_candidate)
             if len(good_candidate) < min_matches:
+                attempt["rejection"] = f"matches_below_minimum_{min_matches}"
+                attempt_diagnostics.append(attempt)
                 continue
             src_candidate = np.float32([kp_b[m.queryIdx].pt for m in good_candidate])
             dst_candidate = np.float32([kp_a[m.trainIdx].pt for m in good_candidate])
@@ -107,10 +117,15 @@ def stitch_pair(
                 confidence=0.999, refineIters=20,
             )
             if mat is None or inlier is None:
+                attempt["rejection"] = "ransac_transform_unavailable"
+                attempt_diagnostics.append(attempt)
                 continue
             inlier = inlier.ravel().astype(bool)
             count = int(inlier.sum())
+            attempt["ransac_inliers"] = count
             if count < min_inliers:
+                attempt["rejection"] = f"inliers_below_minimum_{min_inliers}"
+                attempt_diagnostics.append(attempt)
                 continue
             projected = cv2.transform(src_candidate.reshape(-1, 1, 2), mat).reshape(-1, 2)
             errors = np.linalg.norm(projected[inlier] - dst_candidate[inlier], axis=1)
@@ -118,12 +133,24 @@ def stitch_pair(
             rotation_candidate = float(math.degrees(math.atan2(mat[1, 0], mat[0, 0])))
             scale_candidate = float(math.sqrt(abs(np.linalg.det(mat[:, :2])))
             )
-            if (
-                float(mat[1, 2]) < 0.20 * min(a.shape[0], b.shape[0])
-                or abs(rotation_candidate) > max_rotation_deg
-                or abs(scale_candidate - 1.0) > max_scale_deviation
-                or median_error_candidate > max_median_error_px
-            ):
+            attempt.update({
+                "median_reprojection_error_px": round(median_error_candidate, 4),
+                "translation_xy_px": [round(float(mat[0, 2]), 2), round(float(mat[1, 2]), 2)],
+                "rotation_degrees": round(rotation_candidate, 4),
+                "scale": round(scale_candidate, 6),
+            })
+            geometry_failures = []
+            if float(mat[1, 2]) < 0.20 * min(a.shape[0], b.shape[0]):
+                geometry_failures.append("vertical_translation_below_station_minimum")
+            if abs(rotation_candidate) > max_rotation_deg:
+                geometry_failures.append("rotation_limit_exceeded")
+            if abs(scale_candidate - 1.0) > max_scale_deviation:
+                geometry_failures.append("scale_limit_exceeded")
+            if median_error_candidate > max_median_error_px:
+                geometry_failures.append("reprojection_error_limit_exceeded")
+            if geometry_failures:
+                attempt["rejection"] = geometry_failures
+                attempt_diagnostics.append(attempt)
                 continue
             si, di = src_candidate[inlier], dst_candidate[inlier]
             # Inlier coverage is deliberately evaluated again in the common
@@ -140,8 +167,14 @@ def stitch_pair(
                 if base_edge == "bottom"
                 else np.mean(di[:, 1] < a.shape[0] * edge_fraction)
             )
+            attempt["moving_edge_support"] = round(float(moving_edge_support), 4)
+            attempt["base_edge_support"] = round(float(base_edge_support), 4)
             if moving_edge_support < 0.85 or base_edge_support < 0.85:
+                attempt["rejection"] = "inliers_not_concentrated_in_expected_overlap_bands"
+                attempt_diagnostics.append(attempt)
                 continue
+            attempt["accepted_as_candidate"] = True
+            attempt_diagnostics.append(attempt)
             candidates.append((
                 count / max(median_error_candidate, 0.25), mat, inlier,
                 good_candidate, src_candidate, dst_candidate, (base_edge, moving_edge),
@@ -150,7 +183,8 @@ def stitch_pair(
             raise RuntimeError(
                 "No credible top-to-bottom station overlap was found. The expected "
                 "bottom edge of the upper exposure did not register reliably to the "
-                "top edge of the lower exposure. Confirm station order or use manual alignment."
+                "top edge of the lower exposure. Confirm station order or use manual alignment. "
+                f"Attempt diagnostics: {attempt_diagnostics}"
             )
         candidates.sort(key=lambda candidate: candidate[0], reverse=True)
         _, matrix, inlier_mask, good, src, dst, selected_edge_pair = candidates[0]
