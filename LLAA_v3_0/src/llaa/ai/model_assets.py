@@ -129,8 +129,8 @@ def download_yol_checkpoint(destination: str | Path | None = None) -> Path:
             with target.open("rb") as cached:
                 cached_signature = cached.read(4)
             if cached_signature in (
-                b"PK\\x03\\x04", b"\\x80\\x02", b"\\x80\\x03",
-                b"\\x80\\x04", b"\\x80\\x05",
+                b"PK\x03\x04", b"\x80\x02", b"\x80\x03",
+                b"\x80\x04", b"\x80\x05",
             ):
                 return target
             target.unlink()
