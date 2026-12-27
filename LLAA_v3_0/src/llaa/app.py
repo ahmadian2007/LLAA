@@ -1387,7 +1387,126 @@ class MainWindow(QMainWindow):
             if answer != QMessageBox.StandardButton.Yes:
                 return
             self._enable_annotation_editing()
-        self.run_etro_research()
+        provider, ok = QInputDialog.getItem(
+            self,
+            "Automatic landmark placement",
+            "Choose a local research model:",
+            [
+                "SGR — coordinate regression (hip / knee / ankle)",
+                "Lnd-Sgm — segmentation-guided candidate maps",
+            ],
+            0,
+            False,
+        )
+        if not ok:
+            return
+        if provider.startswith("SGR"):
+            self.run_sgr_research()
+        else:
+            self.run_etro_research()
+
+    def run_sgr_research(self):
+        if len(self.images) != 1:
+            QMessageBox.information(
+                self, "SGR research model",
+                "The SGR model expects one complete bilateral full-length radiograph. "
+                "Do not run it on separate station exposures or a stitched mosaic.",
+            )
+            return
+        answer = QMessageBox.warning(
+            self,
+            "Research-only model license and limitations",
+            "The SGR source code is Apache-2.0, but its pretrained weights are CC BY-NC-SA 4.0 "
+            "and restricted to non-commercial research. The models are not validated for clinical "
+            "use. Hip and ankle outputs are still unreviewed suggestions; knee and diaphysis outputs "
+            "remain provider-specific candidates. Continue only for non-commercial research?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+
+        from llaa.ai.sgr_assets import download_sgr_weights, resolve_sgr_weights
+        from llaa.ai.model_assets import default_models_dir
+        default_weights = default_models_dir() / "sgr-lnd-det-v1" / "Weights"
+        try:
+            resolve_sgr_weights(default_weights)
+            weights_dir = default_weights
+        except Exception as local_error:
+            download = QMessageBox.question(
+                self,
+                "SGR model weights not installed",
+                "LLAA could not find all five SGR checkpoints locally. Download them from the "
+                "official Hugging Face model repository? Files remain on this computer; patient "
+                "images are never uploaded.\n\n"
+                f"Local check: {local_error}",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.Yes,
+            )
+            if download == QMessageBox.StandardButton.Yes:
+                try:
+                    weights_dir = download_sgr_weights()
+                except Exception as download_error:
+                    QMessageBox.warning(
+                        self, "SGR automatic download failed",
+                        "The SGR weights could not be downloaded or verified. Select the local "
+                        "Weights folder manually.\n\n" f"{download_error}",
+                    )
+                    selected = QFileDialog.getExistingDirectory(
+                        self, "Select SGR Weights folder", str(default_weights),
+                    )
+                    if not selected:
+                        return
+                    weights_dir = Path(selected)
+                    resolve_sgr_weights(weights_dir)
+            else:
+                selected = QFileDialog.getExistingDirectory(
+                    self, "Select SGR Weights folder", str(default_weights),
+                )
+                if not selected:
+                    return
+                weights_dir = Path(selected)
+                resolve_sgr_weights(weights_dir)
+
+        try:
+            from llaa.ai.sgr_research import SGRResearchPipeline
+            self.sgr_pipeline = SGRResearchPipeline(
+                weights_dir, enable_research_only=True,
+            )
+            rois, suggestions = self.sgr_pipeline.suggest_with_rois(self.images[0])
+            self.ai_suggestions = []
+            self.current_view_id = self.images[0].source_id
+            self.current_view_source = self.images[0]
+            self.current_view_pixels = self.images[0].pixels
+            self.current_view_metadata = self.images[0].metadata
+            self.current_rois = rois
+            candidate_count = 0
+            for suggestion in suggestions:
+                editable_key = suggestion.key
+                previous = self.manual_landmarks.setdefault(
+                    self.current_view_id, {}
+                ).get(editable_key)
+                self.annotation_history.append(
+                    (self.current_view_id, editable_key, deepcopy(previous))
+                )
+                self.manual_landmarks[self.current_view_id][editable_key] = suggestion
+                candidate_count += 1
+            self._show_current_view()
+            self._log(
+                f"SGR inference complete: {candidate_count} editable, unreviewed suggestions. "
+                "Only hip centre and ankle midpoint use canonical keys; all points still require "
+                "radiologist review before calculations."
+            )
+            self._log(f"SGR diagnostics: {self.sgr_pipeline.last_diagnostics}")
+            self._log(f"SGR model metadata: {self.sgr_pipeline.describe()}")
+            if not suggestions:
+                QMessageBox.warning(
+                    self, "SGR research model",
+                    "No usable landmark suggestions were produced.",
+                )
+        except Exception as exc:
+            QMessageBox.critical(self, "SGR research inference failed", str(exc))
+            self._log(f"SGR RESEARCH FAILED: {exc}")
 
     def run_etro_research(self):
         if len(self.images) != 1:
