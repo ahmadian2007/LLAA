@@ -23,25 +23,7 @@ from llaa.ai.youonlyliftonce_unet import YouOnlyLiftOnceUNet
 MODEL_ID = "youonlyliftonce-bilateral-longleg-unet"
 INPUT_WIDTH = 128
 INPUT_HEIGHT = 1024
-# Provider mask construction writes BGR images with blue=background,
-# green=femur, red=tibia. Its Dataset reads those PNGs with PIL (RGB),
-# so argmax channels are: 0=tibia, 1=femur, 2=background. LLAA's
-# canonical overlay encoding is deliberately different.
-PROVIDER_CLASS_TIBIA = 0
-PROVIDER_CLASS_FEMUR = 1
-PROVIDER_CLASS_BACKGROUND = 2
-CLASS_BACKGROUND = 0
-CLASS_FEMUR = 1
-CLASS_TIBIA = 2
-
-
-def _provider_to_llaa_labels(predicted: np.ndarray) -> np.ndarray:
-    """Map upstream PIL/RGB channel classes to LLAA overlay classes."""
-    labels = np.zeros(predicted.shape, dtype=np.uint8)
-    labels[predicted == PROVIDER_CLASS_BACKGROUND] = CLASS_BACKGROUND
-    labels[predicted == PROVIDER_CLASS_FEMUR] = CLASS_FEMUR
-    labels[predicted == PROVIDER_CLASS_TIBIA] = CLASS_TIBIA
-    return labels
+from llaa.ai.youonlyliftonce_labels import provider_to_llaa_labels
 
 
 @dataclass
@@ -175,7 +157,7 @@ class YouOnlyLiftOnceResearchPipeline:
                 if tuple(logits.shape[-2:]) != (INPUT_HEIGHT, INPUT_WIDTH):
                     raise RuntimeError(f"Unexpected model output shape: {tuple(logits.shape)}")
                 provider_classes = torch.argmax(logits, dim=1)[0].to("cpu").numpy().astype(np.uint8)
-                predicted = _provider_to_llaa_labels(provider_classes)
+                predicted = provider_to_llaa_labels(provider_classes)
                 unpadded = predicted[top:top + resized_height, :]
                 if index == 1:
                     unpadded = cv2.flip(unpadded, 1)
