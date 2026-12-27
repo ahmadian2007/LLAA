@@ -882,10 +882,17 @@ class MainWindow(QMainWindow):
         if len(loaded) > 1:
             remaining = list(loaded)
             ordered = []
-            labels = ["TOP / PROXIMAL", "MIDDLE / KNEE", "BOTTOM / DISTAL"]
             for rank in range(len(loaded)):
-                label = labels[rank] if rank < len(labels) else f"INTERMEDIATE {rank + 1}"
-                choices = [f"{image.path.name}  [{image.geometry.columns} × {image.geometry.rows}]" for image in remaining]
+                if rank == 0:
+                    label = "TOP / PROXIMAL"
+                elif rank == len(loaded) - 1:
+                    label = "BOTTOM / DISTAL"
+                else:
+                    label = "MIDDLE / KNEE" if len(loaded) == 3 else f"INTERMEDIATE {rank}"
+                choices = [
+                    f"{index + 1}. {image.path.name}  [{image.geometry.columns} × {image.geometry.rows}]"
+                    for index, image in enumerate(remaining)
+                ]
                 choice, accepted = QInputDialog.getItem(
                     self, "Confirm anatomical station order",
                     f"Select the {label} exposure (order {rank + 1} of {len(loaded)}), from top to bottom:",
@@ -895,7 +902,8 @@ class MainWindow(QMainWindow):
                     ordered = []
                     self._log("Anatomical ordering cancelled; import order retained and stitching will require review.")
                     break
-                ordered.append(remaining.pop(choices.index(choice)))
+                selected_index = int(choice.split(".", 1)[0]) - 1
+                ordered.append(remaining.pop(selected_index))
             if ordered:
                 loaded = ordered
                 self._log("Operator-confirmed anatomical order (top → bottom): " +
