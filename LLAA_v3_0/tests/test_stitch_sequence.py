@@ -49,7 +49,7 @@ def test_stitch_sequence_composes_original_source_transforms(monkeypatch):
     assert result.diagnostics["sequential_registration_drift_not_independently_optimized"] is True
 
 
-def test_dx_series_number_orders_exposures_before_pairwise_stitching(monkeypatch):
+def test_confirmed_input_order_overrides_series_number(monkeypatch):
     proximal, middle, distal = source("proximal"), source("middle"), source("distal")
     for image, number in ((proximal, 3), (middle, 2), (distal, 1)):
         image.metadata.update({"modality": "DX", "series_number": number})
@@ -65,5 +65,5 @@ def test_dx_series_number_orders_exposures_before_pairwise_stitching(monkeypatch
 
     monkeypatch.setattr(stitching, "stitch_pair", fake_stitch_pair)
     result = stitching.stitch_sequence([proximal, middle, distal])
-    assert calls == [("distal", "middle", True), ("middle", "proximal", True)]
+    assert calls == [("proximal", "middle", True), ("middle", "distal", True)]
     assert result.accepted
