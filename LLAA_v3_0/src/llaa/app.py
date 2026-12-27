@@ -794,6 +794,13 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.show_bone_segmentation_checkbox)
         self.annotation_mode = QCheckBox("Manual landmark placement (click image)")
         layout.addWidget(self.annotation_mode)
+        self.auto_landmark_button = QPushButton("Auto-place landmarks (AI suggestions)")
+        self.auto_landmark_button.setToolTip(
+            "Run the local bilateral lower-limb landmark research pipeline. AI points remain "
+            "unreviewed and editable; they are not automatically used for measurements."
+        )
+        self.auto_landmark_button.clicked.connect(self.run_automatic_landmark_placement)
+        layout.addWidget(self.auto_landmark_button)
         edit_controls = QHBoxLayout()
         self.edit_annotations_button = QPushButton("Edit annotations")
         self.edit_annotations_button.clicked.connect(self._enable_annotation_editing)
@@ -888,9 +895,9 @@ class MainWindow(QMainWindow):
         export_bone_action = QAction("Export current bone mask (PNG + JSON)…", self)
         export_bone_action.triggered.connect(self.export_bone_segmentation_research)
         ai_menu.addAction(export_bone_action)
-        etro_action = QAction("Run ETRO Lnd-Sgm (research only)…", self)
-        etro_action.triggered.connect(self.run_etro_research)
-        ai_menu.addAction(etro_action)
+        auto_landmark_action = QAction("Auto-place landmarks (research only)…", self)
+        auto_landmark_action.triggered.connect(self.run_automatic_landmark_placement)
+        ai_menu.addAction(auto_landmark_action)
         view_menu = self.menuBar().addMenu("&View")
         fit_action = QAction("Fit image", self)
         fit_action.triggered.connect(self.image_view.fit_image)
@@ -1368,6 +1375,20 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Mask export failed", str(exc))
             self._log(f"RESEARCH MASK EXPORT FAILED: {exc}")
 
+    def run_automatic_landmark_placement(self):
+        """Run the currently integrated local landmark-suggestion provider."""
+        if self.current_view_id in self.locked_views:
+            answer = QMessageBox.question(
+                self, "Annotations are locked",
+                "The current image annotations are locked. Unlock them and run automatic placement?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+            self._enable_annotation_editing()
+        self.run_etro_research()
+
     def run_etro_research(self):
         if len(self.images) != 1:
             QMessageBox.information(
@@ -1443,18 +1464,40 @@ class MainWindow(QMainWindow):
                 enable_research_only=True,
             )
             rois, suggestions = self.etro_pipeline.suggest_with_rois(self.images[0])
-            self.ai_suggestions = suggestions
+            self.ai_suggestions = []
             self.current_view_id = self.images[0].source_id
             self.current_view_source = self.images[0]
             self.current_view_pixels = self.images[0].pixels
             self.current_view_metadata = self.images[0].metadata
             self.current_rois = rois
+            # Keep model-specific candidates in the editable annotation store, but
+            # deliberately do not rename them to canonical measurement landmarks.
+            # Their anatomy/channel mapping has not yet been validated.
+            candidate_count = 0
+            for suggestion in suggestions:
+                raw_key = suggestion.key
+                side = next((name for name in ("image_left", "image_right")
+                             if raw_key.startswith(name + "_")), None)
+                if side is None:
+                    continue
+                suffix = raw_key[len(side) + 1:]
+                editable_key = f"{side}.ai_{suffix}"
+                suggestion.key = editable_key
+                previous = self.manual_landmarks.setdefault(self.current_view_id, {}).get(editable_key)
+                self.annotation_history.append((self.current_view_id, editable_key, deepcopy(previous)))
+                self.manual_landmarks[self.current_view_id][editable_key] = suggestion
+                candidate_count += 1
             self._show_current_view()
             self._log(
-                f"ETRO research inference complete: {len(suggestions)} suggestions. "
-                "No points were approved."
+                f"Automatic landmark inference complete: {candidate_count} editable AI candidates. "
+                "They remain unreviewed and are not mapped to canonical calculation landmarks."
             )
             self._log(f"ETRO region diagnostics: {self.etro_pipeline.last_diagnostics}")
+            self._log(
+                "Mapping limitation: ETRO Lnd-Sgm channel outputs are displayed as editable "
+                "AI candidates only. They are not substituted for LLAA hip/knee/shaft/joint-line "
+                "landmarks until each channel-to-landmark definition is verified."
+            )
             self._log(f"Model metadata: {self.etro_pipeline.describe()}")
             if not suggestions:
                 QMessageBox.warning(
