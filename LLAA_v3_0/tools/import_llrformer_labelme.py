@@ -55,6 +55,8 @@ def main():
     args = parser.parse_args()
 
     root = args.root.expanduser().resolve()
+    if (root / "data" / "train").is_dir():
+        root = root / "data"
     label_map = json.loads(args.label_map.read_text(encoding="utf-8"))
     if not isinstance(label_map, dict) or not label_map:
         parser.error("--label-map must be a non-empty JSON object.")
