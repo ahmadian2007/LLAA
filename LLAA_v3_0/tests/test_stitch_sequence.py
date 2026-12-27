@@ -47,3 +47,23 @@ def test_stitch_sequence_composes_original_source_transforms(monkeypatch):
     assert matrices["three"][0][2] == 25.0
     assert result.accepted
     assert result.diagnostics["sequential_registration_drift_not_independently_optimized"] is True
+
+
+def test_dx_series_number_orders_exposures_before_pairwise_stitching(monkeypatch):
+    proximal, middle, distal = source("proximal"), source("middle"), source("distal")
+    for image, number in ((proximal, 3), (middle, 2), (distal, 1)):
+        image.metadata.update({"modality": "DX", "series_number": number})
+    calls = []
+
+    def fake_stitch_pair(base, moving, station_mode=False):
+        calls.append((base.source_id, moving.source_id, station_mode))
+        return StitchResult(
+            np.ones((10, 20), dtype=np.float32), np.ones((10, 20), dtype=bool),
+            [transform(base.source_id, 0.0, "base"), transform(moving.source_id, 10.0, "moving")],
+            True, {"station_mode": station_mode},
+        )
+
+    monkeypatch.setattr(stitching, "stitch_pair", fake_stitch_pair)
+    result = stitching.stitch_sequence([proximal, middle, distal])
+    assert calls == [("distal", "middle", True), ("middle", "proximal", True)]
+    assert result.accepted

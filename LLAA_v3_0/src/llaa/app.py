@@ -866,6 +866,23 @@ class MainWindow(QMainWindow):
                 self._log(f"Loaded {Path(path).name}: {image.geometry.rows} × {image.geometry.columns}; calibration={image.geometry.calibration.status.value}")
             except Exception as exc:
                 self._log(f"FAILED {Path(path).name}: {exc}")
+        # Use distinct DICOM SeriesNumber values to recover station order,
+        # rather than relying on the file-dialog selection order.
+        series_numbers = [image.metadata.get("series_number") for image in loaded]
+        if (
+            len(loaded) > 1
+            and all(image.metadata.get("modality") == "DX" for image in loaded)
+            and all(number is not None for number in series_numbers)
+            and len(set(series_numbers)) == len(series_numbers)
+        ):
+            loaded.sort(key=lambda image: image.metadata["series_number"])
+            self._log(
+                "Ordered DX exposures by DICOM SeriesNumber: "
+                + " → ".join(
+                    f"{image.path.name} (Series {image.metadata['series_number']})"
+                    for image in loaded
+                )
+            )
         self.images = loaded
         self.image_list.blockSignals(True)
         self.image_list.clear()

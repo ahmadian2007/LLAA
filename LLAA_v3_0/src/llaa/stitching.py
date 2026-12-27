@@ -58,6 +58,7 @@ def stitch_pair(
     max_median_error_px: float = 3.0,
     min_overlap_ratio: float = 0.04,
     min_inlier_coverage: float = 0.002,
+    station_mode: bool = False,
 ) -> StitchResult:
     if cv2 is None:
         raise RuntimeError("Install the stitching extra: pip install -e '.[stitching]'.")
@@ -65,25 +66,103 @@ def stitch_pair(
     b = _normalise_for_features(moving.pixels)
     detector = cv2.SIFT_create(nfeatures=6000) if hasattr(cv2, "SIFT_create") else cv2.ORB_create(nfeatures=8000)
     norm = cv2.NORM_L2 if hasattr(cv2, "SIFT_create") else cv2.NORM_HAMMING
-    mask_a_in = None if base.valid_mask is None else (base.valid_mask.astype(np.uint8) * 255)
-    mask_b_in = None if moving.valid_mask is None else (moving.valid_mask.astype(np.uint8) * 255)
-    kp_a, des_a = detector.detectAndCompute(a, mask_a_in)
-    kp_b, des_b = detector.detectAndCompute(b, mask_b_in)
-    if des_a is None or des_b is None:
-        raise RuntimeError("Insufficient image features; manual alignment is required.")
+    mask_a_valid = np.ones(a.shape, np.uint8) * 255 if base.valid_mask is None else (base.valid_mask.astype(np.uint8) * 255)
+    mask_b_valid = np.ones(b.shape, np.uint8) * 255 if moving.valid_mask is None else (moving.valid_mask.astype(np.uint8) * 255)
     matcher = cv2.BFMatcher(norm)
-    pairs = matcher.knnMatch(des_b, des_a, k=2)
-    good = [pair[0] for pair in pairs if len(pair) >= 2 and pair[0].distance < 0.72 * pair[1].distance]
-    if len(good) < min_matches:
-        raise RuntimeError(f"Only {len(good)} feature matches; minimum is {min_matches}.")
-    src = np.float32([kp_b[m.queryIdx].pt for m in good])
-    dst = np.float32([kp_a[m.trainIdx].pt for m in good])
-    matrix, inlier_mask = cv2.estimateAffinePartial2D(
-        src, dst, method=cv2.RANSAC, ransacReprojThreshold=3.0,
-        maxIters=10000, confidence=0.999, refineIters=20,
-    )
-    if matrix is None or inlier_mask is None:
-        raise RuntimeError("Constrained similarity registration failed.")
+    selected_edge_pair = None
+
+    if station_mode:
+        # Sequential DX stations overlap at opposing ends. Whole-frame matching
+        # can lock onto repeated detector texture; restrict correspondences to
+        # bottom-to-top or top-to-bottom edge bands instead.
+        edge_fraction = 0.40
+        candidates = []
+        for base_edge, moving_edge in (("bottom", "top"), ("top", "bottom")):
+            mask_a_in, mask_b_in = mask_a_valid.copy(), mask_b_valid.copy()
+            if base_edge == "bottom":
+                mask_a_in[:int(a.shape[0] * (1.0 - edge_fraction)), :] = 0
+            else:
+                mask_a_in[int(a.shape[0] * edge_fraction):, :] = 0
+            if moving_edge == "top":
+                mask_b_in[int(b.shape[0] * edge_fraction):, :] = 0
+            else:
+                mask_b_in[:int(b.shape[0] * (1.0 - edge_fraction)), :] = 0
+            kp_a, des_a = detector.detectAndCompute(a, mask_a_in)
+            kp_b, des_b = detector.detectAndCompute(b, mask_b_in)
+            if des_a is None or des_b is None:
+                continue
+            matches = matcher.knnMatch(des_b, des_a, k=2)
+            good_candidate = [m[0] for m in matches if len(m) >= 2 and m[0].distance < 0.72 * m[1].distance]
+            if len(good_candidate) < min_matches:
+                continue
+            src_candidate = np.float32([kp_b[m.queryIdx].pt for m in good_candidate])
+            dst_candidate = np.float32([kp_a[m.trainIdx].pt for m in good_candidate])
+            mat, inlier = cv2.estimateAffinePartial2D(
+                src_candidate, dst_candidate, method=cv2.RANSAC,
+                ransacReprojThreshold=3.0, maxIters=10000,
+                confidence=0.999, refineIters=20,
+            )
+            if mat is None or inlier is None:
+                continue
+            inlier = inlier.ravel().astype(bool)
+            count = int(inlier.sum())
+            if count < min_inliers:
+                continue
+            projected = cv2.transform(src_candidate.reshape(-1, 1, 2), mat).reshape(-1, 2)
+            errors = np.linalg.norm(projected[inlier] - dst_candidate[inlier], axis=1)
+            median_error_candidate = float(np.median(errors))
+            rotation_candidate = float(math.degrees(math.atan2(mat[1, 0], mat[0, 0])))
+            scale_candidate = float(math.sqrt(abs(np.linalg.det(mat[:, :2])))
+            )
+            if (
+                abs(float(mat[1, 2])) < 0.20 * min(a.shape[0], b.shape[0])
+                or abs(rotation_candidate) > max_rotation_deg
+                or abs(scale_candidate - 1.0) > max_scale_deviation
+                or median_error_candidate > max_median_error_px
+            ):
+                continue
+            si, di = src_candidate[inlier], dst_candidate[inlier]
+            moving_edge_support = (
+                np.mean(si[:, 1] < b.shape[0] * edge_fraction)
+                if moving_edge == "top"
+                else np.mean(si[:, 1] > b.shape[0] * (1.0 - edge_fraction))
+            )
+            base_edge_support = (
+                np.mean(di[:, 1] > a.shape[0] * (1.0 - edge_fraction))
+                if base_edge == "bottom"
+                else np.mean(di[:, 1] < a.shape[0] * edge_fraction)
+            )
+            if moving_edge_support < 0.85 or base_edge_support < 0.85:
+                continue
+            candidates.append((
+                count / max(median_error_candidate, 0.25), mat, inlier,
+                good_candidate, src_candidate, dst_candidate, (base_edge, moving_edge),
+            ))
+        if not candidates:
+            raise RuntimeError(
+                "No credible anatomical station overlap was found. Searched both "
+                "opposing vertical edge pairs; no candidate met inlier, displacement "
+                "and edge-support checks. Check station order and overlap manually."
+            )
+        candidates.sort(key=lambda candidate: candidate[0], reverse=True)
+        _, matrix, inlier_mask, good, src, dst, selected_edge_pair = candidates[0]
+    else:
+        kp_a, des_a = detector.detectAndCompute(a, mask_a_valid)
+        kp_b, des_b = detector.detectAndCompute(b, mask_b_valid)
+        if des_a is None or des_b is None:
+            raise RuntimeError("Insufficient image features; manual alignment is required.")
+        pairs = matcher.knnMatch(des_b, des_a, k=2)
+        good = [pair[0] for pair in pairs if len(pair) >= 2 and pair[0].distance < 0.72 * pair[1].distance]
+        if len(good) < min_matches:
+            raise RuntimeError(f"Only {len(good)} feature matches; minimum is {min_matches}.")
+        src = np.float32([kp_b[m.queryIdx].pt for m in good])
+        dst = np.float32([kp_a[m.trainIdx].pt for m in good])
+        matrix, inlier_mask = cv2.estimateAffinePartial2D(
+            src, dst, method=cv2.RANSAC, ransacReprojThreshold=3.0,
+            maxIters=10000, confidence=0.999, refineIters=20,
+        )
+        if matrix is None or inlier_mask is None:
+            raise RuntimeError("Constrained similarity registration failed.")
     inliers = inlier_mask.ravel().astype(bool)
     count = int(inliers.sum())
     projected = cv2.transform(src.reshape(-1, 1, 2), matrix).reshape(-1, 2)
@@ -165,6 +244,8 @@ def stitch_pair(
             "new_coverage_ratio_of_moving_image": new_coverage_ratio,
             "near_identity_transform": near_identity,
             "suspicious_duplicate_or_wrong_station": suspicious_duplicate,
+            "station_mode": station_mode,
+            "selected_overlap_edges": selected_edge_pair,
             "acceptance_note": (
                 "Rejected: near-identity registration with almost complete overlap adds no meaningful new coverage."
                 if suspicious_duplicate else
@@ -400,6 +481,13 @@ def stitch_sequence(images: list[SourceImage]) -> StitchResult:
     """
     if len(images) < 2:
         raise ValueError("At least two exposures are required.")
+    series_numbers = [image.metadata.get("series_number") for image in images]
+    if (
+        all(image.metadata.get("modality") == "DX" for image in images)
+        and all(number is not None for number in series_numbers)
+        and len(set(series_numbers)) == len(series_numbers)
+    ):
+        images = sorted(images, key=lambda image: image.metadata["series_number"])
     if _patient_plane_geometry_available(images):
         return _stitch_sequence_from_patient_geometry(images)
 
@@ -409,7 +497,15 @@ def stitch_sequence(images: list[SourceImage]) -> StitchResult:
     pair_diagnostics = []
     source_quality = [None]
     for index in range(1, len(images)):
-        pair = stitch_pair(images[index - 1], images[index])
+        station_mode = (
+            images[index - 1].metadata.get("modality") == "DX"
+            and images[index].metadata.get("modality") == "DX"
+            and images[index - 1].metadata.get("series_number") is not None
+            and images[index].metadata.get("series_number") is not None
+            and images[index - 1].metadata.get("series_number")
+                != images[index].metadata.get("series_number")
+        )
+        pair = stitch_pair(images[index - 1], images[index], station_mode=station_mode)
         pair_diagnostics.append({
             **pair.diagnostics,
             "base_source_id": images[index - 1].source_id,

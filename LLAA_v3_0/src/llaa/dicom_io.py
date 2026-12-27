@@ -105,6 +105,8 @@ def load_dicom(path: str | Path) -> SourceImage:
         "presentation_lut_shape": str(getattr(ds, "PresentationLUTShape", "")),
         "study_instance_uid": str(getattr(ds, "StudyInstanceUID", "")),
         "series_instance_uid": str(getattr(ds, "SeriesInstanceUID", "")),
+        "series_number": int(ds.SeriesNumber) if getattr(ds, "SeriesNumber", None) is not None else None,
+        "instance_number": int(ds.InstanceNumber) if getattr(ds, "InstanceNumber", None) is not None else None,
         "sop_instance_uid": str(getattr(ds, "SOPInstanceUID", "")),
         "imager_pixel_spacing": ips,
         "pixel_spacing": ps,

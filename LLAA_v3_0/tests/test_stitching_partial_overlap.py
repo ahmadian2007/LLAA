@@ -31,3 +31,26 @@ def test_partial_overlap_stitch_recovers_translation():
     assert moving_transform.matrix_source_to_mosaic[0][2] == pytest.approx(300.0, abs=2.0)
     assert result.diagnostics["overlap_ratio_of_smaller_valid_image"] > 0.95
     assert result.diagnostics["measurement_geometry_verified"] is False
+
+
+def test_station_mode_registers_opposing_vertical_overlap_bands():
+    rng = np.random.default_rng(20261227)
+    full = rng.integers(0, 256, size=(1700, 800), dtype=np.uint8)
+    full = cv2.GaussianBlur(full, (5, 5), 1.0)
+    base, moving = full[:1000, :], full[700:1700, :]
+    result = stitch_pair(
+        make_source("proximal", base), make_source("middle", moving),
+        station_mode=True,
+    )
+    assert result.accepted
+    moving_transform = next(t for t in result.transforms if t.source_id == "middle")
+    assert moving_transform.matrix_source_to_mosaic[1][2] == pytest.approx(700.0, abs=3.0)
+    assert result.diagnostics["station_mode"] is True
+    assert result.diagnostics["selected_overlap_edges"] == ("bottom", "top")
+
+
+def test_station_mode_rejects_near_identity_full_frame_match():
+    pixels = np.random.default_rng(17).integers(0, 256, size=(800, 700), dtype=np.uint8)
+    pixels = cv2.GaussianBlur(pixels, (5, 5), 1.0)
+    with pytest.raises(RuntimeError, match="No credible anatomical station overlap"):
+        stitch_pair(make_source("one", pixels), make_source("two", pixels.copy()), station_mode=True)
