@@ -15,6 +15,14 @@ from math import isfinite, log
 REGIONS = ("hip", "diaphysis", "knee", "ankle")
 
 
+class ROISelectionError(ValueError):
+    """ROI selection failure carrying complete detector candidate diagnostics."""
+
+    def __init__(self, message: str, diagnostics: dict):
+        super().__init__(message)
+        self.diagnostics = diagnostics
+
+
 def select_bilateral_rois(
     candidates: dict[str, list[tuple[float, tuple[float, float, float, float]]]],
     *,
@@ -99,7 +107,9 @@ def select_bilateral_rois(
             )
 
     if not side_options["image_left"] or not side_options["image_right"]:
-        raise ValueError(f"No anatomically ordered bilateral ROI set. Diagnostics: {diagnostics}")
+        raise ROISelectionError(
+            "No anatomically ordered bilateral ROI set.", diagnostics
+        )
 
     paired = []
     for left_score, left in side_options["image_left"]:
@@ -114,7 +124,9 @@ def select_bilateral_rois(
             if separated:
                 paired.append((left_score + right_score, left, right))
     if not paired:
-        raise ValueError(f"No laterally separated bilateral ROI pair. Diagnostics: {diagnostics}")
+        raise ROISelectionError(
+            "No laterally separated bilateral ROI pair.", diagnostics
+        )
 
     paired.sort(key=lambda item: item[0], reverse=True)
     _, left, right = paired[0]
