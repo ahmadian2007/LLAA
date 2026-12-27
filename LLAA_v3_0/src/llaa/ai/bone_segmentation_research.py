@@ -151,9 +151,7 @@ class YouOnlyLiftOnceResearchPipeline:
         labels = np.zeros((source_height, source_width), dtype=np.uint8)
 
         with torch.inference_mode():
-            for index, (side_name, crop) in enumerate(
-                (("image_left", halves[0]), ("image_right", halves[1]))
-            ):
+            for index, crop in enumerate(halves):
                 tensor = torch.from_numpy(crop.astype(np.float32) / 255.0)
                 tensor = tensor.unsqueeze(0).unsqueeze(0).to(self.device)
                 logits = self.model(tensor)
