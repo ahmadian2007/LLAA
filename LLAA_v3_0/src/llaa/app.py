@@ -1248,7 +1248,7 @@ class MainWindow(QMainWindow):
         answer = QMessageBox.warning(
             self,
             "Research-only model",
-            "This pretrained model is being used for non-clinical research evaluation only. "
+            "This pretrained model is for non-clinical research evaluation only. "
             "Its masks are unreviewed suggestions, not validated measurements or a clinical result. "
             "Continue on this local full-length image?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
@@ -1256,17 +1256,61 @@ class MainWindow(QMainWindow):
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        weights_path, _ = QFileDialog.getOpenFileName(
-            self, "Select LLAA-compatible YouOnlyLiftOnce state-dict checkpoint", "",
-            "PyTorch state dict (*.pth *.pt);;All files (*)",
+
+        from llaa.ai.model_assets import (
+            default_models_dir, download_yol_checkpoint, convert_yol_checkpoint,
         )
-        if not weights_path:
-            return
+        model_dir = default_models_dir() / "youonlyliftonce"
+        state_dict_path = model_dir / "youonlyliftonce_llaa_state_dict.pth"
+        weights_path = state_dict_path if state_dict_path.is_file() else None
+
+        if weights_path is None:
+            try:
+                upstream_checkpoint = download_yol_checkpoint(model_dir)
+            except Exception as download_error:
+                selected, _ = QFileDialog.getOpenFileName(
+                    self, "Select YouOnlyLiftOnce PyTorch checkpoint",
+                    str(model_dir), "PyTorch checkpoint (*.pth *.pt);;All files (*)",
+                )
+                if not selected:
+                    QMessageBox.warning(
+                        self, "YouOnlyLiftOnce checkpoint unavailable",
+                        "The automatic download from the upstream provider failed, and no local "
+                        f"checkpoint was selected.\n\nDownload error: {download_error}",
+                    )
+                    return
+                upstream_checkpoint = Path(selected)
+            weights_path = upstream_checkpoint
+
         try:
             from llaa.ai.bone_segmentation_research import YouOnlyLiftOnceResearchPipeline
-            self.bone_segmentation_pipeline = YouOnlyLiftOnceResearchPipeline(
-                weights_path, enable_research_only=True
-            )
+            try:
+                self.bone_segmentation_pipeline = YouOnlyLiftOnceResearchPipeline(
+                    weights_path, enable_research_only=True
+                )
+            except Exception as load_error:
+                if Path(weights_path) == state_dict_path:
+                    raise
+                trust = QMessageBox.warning(
+                    self,
+                    "Convert upstream PyTorch checkpoint?",
+                    "The selected file is not loadable as a tensor-only state_dict. "
+                    "The upstream YouOnlyLiftOnce release serializes a complete Python model. "
+                    "LLAA will convert it once using the bundled, permission-cleared upstream "
+                    "model definition. This conversion must deserialize the trusted provider's "
+                    "pickle and can execute embedded code. Continue only if this file came from "
+                    "the official YouOnlyLiftOnce repository/provider.\n\n"
+                    f"Initial loader message: {load_error}",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No,
+                )
+                if trust != QMessageBox.StandardButton.Yes:
+                    return
+                state_dict_path = convert_yol_checkpoint(weights_path, state_dict_path)
+                self.bone_segmentation_pipeline = YouOnlyLiftOnceResearchPipeline(
+                    state_dict_path, enable_research_only=True
+                )
+
             result = self.bone_segmentation_pipeline.segment(self.current_view_source)
             self.bone_segmentation_by_view[self.current_view_source.source_id] = result.labels
             self.bone_segmentation_metadata_by_view[self.current_view_source.source_id] = result.metadata
@@ -1282,7 +1326,8 @@ class MainWindow(QMainWindow):
             QMessageBox.information(
                 self, "Research segmentation complete",
                 "Femur and tibia masks were generated and shown as a separate overlay. "
-                "They have not been reviewed, approved, or used for measurements.",
+                "They have not been reviewed, approved, or used for measurements. "
+                f"Converted checkpoint (if applicable): {state_dict_path}",
             )
         except Exception as exc:
             QMessageBox.critical(self, "Bone segmentation failed", str(exc))
@@ -1325,36 +1370,74 @@ class MainWindow(QMainWindow):
         if len(self.images) != 1:
             QMessageBox.information(
                 self, "ETRO research model",
-                "The current ETRO pipeline expects exactly one full-length radiograph. "
-                "Do not run it on a multi-exposure set or an LLAA stitched mosaic.",
+                "The ETRO Lnd-Sgm model expects exactly one complete bilateral full-length "
+                "radiograph. Do not run it on separate station exposures or a stitched mosaic.",
             )
             return
         answer = QMessageBox.warning(
             self,
             "Research-only model license and limitations",
-            "The ETRO pretrained weights are licensed CC BY-NC-SA 4.0 and are explicitly marked "
-            "research-only, not for diagnosis or clinical decisions. The model has not been validated "
-            "on LLAA data or stitched mosaics. Predictions are unapproved suggestions only. "
-            "Continue only for non-clinical research evaluation on a single full-length image.",
+            "The ETRO pretrained weights are licensed CC BY-NC-SA 4.0 and are explicitly "
+            "research-only, not for diagnosis or clinical decisions. The model has not been "
+            "validated on LLAA data. Predictions are unapproved suggestions only. "
+            "Continue only for non-commercial research evaluation on a complete full-length image?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        weights_root = QFileDialog.getExistingDirectory(
-            self,
-            "Select ETRO weights root (must contain Weights/ROI_Detection and Weights/Segmentation)",
+
+        from llaa.ai.model_assets import (
+            default_models_dir, download_etro_weights, validate_etro_weights,
         )
-        if not weights_root:
-            return
-        root = Path(weights_root) / "Weights"
+        default_root = default_models_dir() / "etro-lnd-sgm"
+        try:
+            weight_paths = validate_etro_weights(default_root)
+        except Exception as local_error:
+            download = QMessageBox.question(
+                self,
+                "ETRO model weights not installed",
+                "LLAA could not find a complete, hash-verified ETRO checkpoint set in its "
+                "local model directory. Download the four required weights from the official "
+                "Hugging Face repository now? The files will be stored locally; patient images "
+                "are never uploaded.\n\n"
+                f"Local check: {local_error}",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.Yes,
+            )
+            if download == QMessageBox.StandardButton.Yes:
+                try:
+                    weight_paths = download_etro_weights(default_root)
+                except Exception as download_error:
+                    QMessageBox.warning(
+                        self, "ETRO automatic download failed",
+                        "Automatic download or SHA-256 verification failed. You can select an "
+                        "existing Weights folder manually.\n\n"
+                        f"Download error: {download_error}",
+                    )
+                    selected_root = QFileDialog.getExistingDirectory(
+                        self, "Select ETRO Weights folder or its parent directory",
+                        str(default_root),
+                    )
+                    if not selected_root:
+                        return
+                    weight_paths = validate_etro_weights(selected_root)
+            else:
+                selected_root = QFileDialog.getExistingDirectory(
+                    self, "Select ETRO Weights folder or its parent directory",
+                    str(default_root),
+                )
+                if not selected_root:
+                    return
+                weight_paths = validate_etro_weights(selected_root)
+
         try:
             from llaa.ai.etro_research import ETROResearchPipeline
             self.etro_pipeline = ETROResearchPipeline(
-                root / "ROI_Detection" / "fll_detection_joints.pth",
-                root / "Segmentation" / "Femur" / "Best_Segmentation_Femur.pth",
-                root / "Segmentation" / "Knee" / "Best_Segmentation_Knee.pth",
-                root / "Segmentation" / "Ankle" / "Best_Segmentation_Ankle.pth",
+                weight_paths["roi"],
+                weight_paths["femur"],
+                weight_paths["knee"],
+                weight_paths["ankle"],
                 enable_research_only=True,
             )
             rois, suggestions = self.etro_pipeline.suggest_with_rois(self.images[0])
@@ -1365,10 +1448,16 @@ class MainWindow(QMainWindow):
             self.current_view_metadata = self.images[0].metadata
             self.current_rois = rois
             self._show_current_view()
-            self._log(f"ETRO research inference complete: {len(suggestions)} suggestions. No points were approved.")
+            self._log(
+                f"ETRO research inference complete: {len(suggestions)} suggestions. "
+                "No points were approved."
+            )
             self._log(f"Model metadata: {self.etro_pipeline.describe()}")
             if not suggestions:
-                QMessageBox.warning(self, "ETRO research model", "No usable landmark suggestions were produced.")
+                QMessageBox.warning(
+                    self, "ETRO research model",
+                    "No usable landmark suggestions were produced.",
+                )
         except Exception as exc:
             QMessageBox.critical(self, "ETRO research inference failed", str(exc))
             self._log(f"ETRO RESEARCH FAILED: {exc}")
