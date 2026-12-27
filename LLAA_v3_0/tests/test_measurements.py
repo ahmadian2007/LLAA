@@ -18,7 +18,7 @@ def test_mad_uses_tibial_joint_line_midpoint():
     assert result.unit == "mm"
 
 
-def test_hka_straight_axis_is_180_degrees():
+def test_hka_straight_axis_is_zero_degrees():
     from llaa.measurements import calculate_hka
     landmarks = {
         "hip": p("hip", 0, 0),
@@ -27,7 +27,7 @@ def test_hka_straight_axis_is_180_degrees():
         "ankle": p("ankle", 0, 100),
     }
     result = calculate_hka(landmarks, CalibrationStatus.VERIFIED_DICOM)
-    assert result.value == pytest.approx(180.0)
+    assert result.value == pytest.approx(0.0)
     assert result.unit == "degrees"
 
 
