@@ -663,6 +663,7 @@ class MainWindow(QMainWindow):
         self.etro_pipeline = None
         self.bone_segmentation_pipeline = None
         self.bone_segmentation_by_view: dict[str, np.ndarray] = {}
+        self.bone_segmentation_metadata_by_view: dict[str, dict] = {}
         self.ai_suggestions = []
         self.manual_landmarks: dict[str, dict[str, Landmark]] = {}
         self.current_view_id: str | None = None
@@ -874,6 +875,9 @@ class MainWindow(QMainWindow):
         bone_action = QAction("Run YouOnlyLiftOnce bone segmentation (research only)…", self)
         bone_action.triggered.connect(self.run_bone_segmentation_research)
         ai_menu.addAction(bone_action)
+        export_bone_action = QAction("Export current bone mask (PNG + JSON)…", self)
+        export_bone_action.triggered.connect(self.export_bone_segmentation_research)
+        ai_menu.addAction(export_bone_action)
         etro_action = QAction("Run ETRO Lnd-Sgm (research only)…", self)
         etro_action.triggered.connect(self.run_etro_research)
         ai_menu.addAction(etro_action)
@@ -950,6 +954,7 @@ class MainWindow(QMainWindow):
         self._pair_undo_boundaries.clear()
         self.ai_suggestions = []
         self.bone_segmentation_by_view.clear()
+        self.bone_segmentation_metadata_by_view.clear()
         self.show_bone_segmentation_checkbox.setChecked(False)
         self.current_rois = None
         if loaded:
@@ -1100,6 +1105,7 @@ class MainWindow(QMainWindow):
             )
             result = self.bone_segmentation_pipeline.segment(self.current_view_source)
             self.bone_segmentation_by_view[self.current_view_source.source_id] = result.labels
+            self.bone_segmentation_metadata_by_view[self.current_view_source.source_id] = result.metadata
             self.show_bone_segmentation_checkbox.setChecked(True)
             self._show_current_view()
             femur_pixels = int(np.count_nonzero(result.labels == 1))
@@ -1117,6 +1123,39 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             QMessageBox.critical(self, "Bone segmentation failed", str(exc))
             self._log(f"YOULIFTONCE SEGMENTATION FAILED: {exc}")
+
+    def export_bone_segmentation_research(self):
+        view_id = self.current_view_id
+        labels = self.bone_segmentation_by_view.get(view_id or "")
+        if labels is None:
+            QMessageBox.information(
+                self, "Export research mask",
+                "Run the research segmentation on an original full-length image first.",
+            )
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export unreviewed research mask", "llaa_bone_segmentation.png",
+            "PNG mask (*.png)",
+        )
+        if not path:
+            return
+        try:
+            Image.fromarray(np.asarray(labels, dtype=np.uint8)).save(path)
+            metadata = dict(self.bone_segmentation_metadata_by_view.get(view_id, {}))
+            metadata["mask_encoding"] = {"0": "background", "1": "femur", "2": "tibia"}
+            metadata["mask_file"] = Path(path).name
+            metadata["review_status"] = "unreviewed_research_segmentation"
+            sidecar = str(Path(path).with_suffix(".json"))
+            Path(sidecar).write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+            self._log(f"Exported unreviewed research mask: {path}; metadata: {sidecar}")
+            QMessageBox.information(
+                self, "Export research mask",
+                "The 8-bit class mask and JSON provenance sidecar were exported. "
+                "Class 0 = background, 1 = femur, 2 = tibia. The mask is not a clinical result.",
+            )
+        except Exception as exc:
+            QMessageBox.critical(self, "Mask export failed", str(exc))
+            self._log(f"RESEARCH MASK EXPORT FAILED: {exc}")
 
     def run_etro_research(self):
         if len(self.images) != 1:
