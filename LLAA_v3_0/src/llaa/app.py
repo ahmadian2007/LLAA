@@ -872,6 +872,10 @@ class MainWindow(QMainWindow):
         stitch_action.triggered.connect(self.run_stitch)
         process_menu.addAction(stitch_action)
         ai_menu = self.menuBar().addMenu("&AI research")
+        library_action = QAction("Pretrained model library & availability…", self)
+        library_action.triggered.connect(self.show_ai_model_library)
+        ai_menu.addAction(library_action)
+        ai_menu.addSeparator()
         bone_action = QAction("Run YouOnlyLiftOnce bone segmentation (research only)…", self)
         bone_action.triggered.connect(self.run_bone_segmentation_research)
         ai_menu.addAction(bone_action)
@@ -1072,6 +1076,56 @@ class MainWindow(QMainWindow):
             self.stitch_result = None
             QMessageBox.critical(self, "Stitching failed", str(exc))
             self._log(f"STITCH FAILED: {exc}")
+
+    def show_ai_model_library(self):
+        message = """
+        <h3>LLAA pretrained research model library</h3>
+        <p><b>Integrated in this build</b></p>
+        <ul>
+          <li><b>ETRO-MIT Lnd-Sgm (2025):</b> landmark probability maps and ROI detection.
+          Run from AI research. Research-only; pretrained weights have CC BY-NC-SA 4.0 terms.</li>
+          <li><b>YouOnlyLiftOnce U-Net:</b> femur/tibia contour masks. Adapter and overlay are integrated;
+          a compatible local state-dict checkpoint is still required. Research-only.</li>
+        </ul>
+        <p><b>Public weights found; integration pending</b></p>
+        <ul>
+          <li><b>ETRO-MIT SGR (2024):</b> hip, knee and ankle landmark segmentation, heatmap,
+          coordinate-regression and SGR models, plus ROI detection and femoral-diaphysis segmentation.
+          Requires full-length bilateral input and coordinate-transform validation.
+          <a href="https://huggingface.co/samador7/sgr-lnd-det-v1">Weights</a> ·
+          <a href="https://github.com/ETRO-MIT/LowerLimbMalalignment-SGR">Code</a>.
+          Weight license: CC BY-NC-SA 4.0.</li>
+        </ul>
+        <p><b>Weights/code not publicly available for integration in this review</b></p>
+        <ul>
+          <li><b>Raylytic / Tübingen:</b> Mask R-CNN bone/implant segmentation and region-specific landmarks.</li>
+          <li><b>YARLA:</b> YOLOv4 ROI detection and ResNet landmark regression.</li>
+          <li><b>SNUH enhanced model:</b> region-specific full-leg landmark detection.</li>
+          <li><b>2026 two-stage YOLOv8 framework:</b> 28 landmarks and 18 alignment parameters.</li>
+        </ul>
+        <p><b>Foundation model — not a ready-made LLAA task model</b></p>
+        <ul>
+          <li><b>SKELEX:</b> musculoskeletal X-ray masked-autoencoder weights are public, but
+          CC BY-NC-ND 4.0 restrictions prevent adapting/fine-tuning or redistributing derivatives
+          without additional permission. Not enabled in LLAA.</li>
+        </ul>
+        <p>All model inference must remain local. AI outputs are unreviewed research suggestions:
+        they never approve landmarks, change measurements, reorder exposures or authorize stitching.
+        Verify the model's input view and coordinate frame before running it.</p>
+        <p>Full details: <code>docs/AI_MODEL_CANDIDATES.md</code></p>
+        """.strip()
+        box = QMessageBox(self)
+        box.setWindowTitle("Pretrained model library")
+        box.setIcon(QMessageBox.Icon.Information)
+        box.setTextFormat(Qt.TextFormat.RichText)
+        box.setText(message)
+        box.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextBrowserInteraction
+            | Qt.TextInteractionFlag.LinksAccessibleByMouse
+        )
+        box.setStandardButtons(QMessageBox.StandardButton.Ok)
+        box.setMinimumWidth(620)
+        box.exec()
 
     def run_bone_segmentation_research(self):
         if len(self.images) != 1 or self.current_view_source is None or self.current_view_id == "mosaic":
