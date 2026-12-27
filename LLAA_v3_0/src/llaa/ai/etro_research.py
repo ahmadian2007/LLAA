@@ -150,6 +150,7 @@ class ETROResearchPipeline(LandmarkSuggestionProvider):
         }
         self.weight_hashes: dict[str, str] = {}
         self.last_rois = None
+        self.last_diagnostics: list[dict[str, Any]] = []
 
         roi_state, self.weight_hashes["roi"] = _load_state_dict(
             paths["roi"], ETRO_WEIGHT_SHA256["roi"], self.device
@@ -267,8 +268,16 @@ class ETROResearchPipeline(LandmarkSuggestionProvider):
             probability = torch.sigmoid(logits)[0].detach().cpu().numpy()
 
         suggestions: list[Landmark] = []
+        channel_diagnostics = []
         for channel in range(probability.shape[0]):
-            centroid = _largest_component_centroid(probability[channel])
+            channel_probability = probability[channel]
+            centroid = _largest_component_centroid(channel_probability)
+            channel_diagnostics.append({
+                "channel": int(channel),
+                "max_probability": round(float(np.max(channel_probability)), 5),
+                "mean_probability": round(float(np.mean(channel_probability)), 5),
+                "localized_component": centroid is not None,
+            })
             if centroid is None:
                 continue
             cx, cy, confidence = centroid
@@ -290,12 +299,20 @@ class ETROResearchPipeline(LandmarkSuggestionProvider):
                     "semantics is not approved. Review and relabel manually."
                 ),
             ))
+        self.last_diagnostics.append({
+            "side": side,
+            "region": joint,
+            "roi_xyxy_source_pixels": [round(float(v), 1) for v in box],
+            "suggestion_count": len(suggestions),
+            "channels": channel_diagnostics,
+        })
         return suggestions
 
     def suggest_with_rois(self, source: SourceImage) -> tuple[dict[str, dict[str, tuple[float, float, float, float]]], list[Landmark]]:
         intensity = _rescale_full_image(source)
         rois = self._detect_rois(source, intensity)
         suggestions: list[Landmark] = []
+        self.last_diagnostics = []
         for side in ("image_left", "image_right"):
             for joint in ("femur", "knee", "ankle"):
                 suggestions.extend(self._predict_roi(source, joint, rois[side][ROI_LABELS[{"femur": 1, "knee": 3, "ankle": 4}[joint]]], side, intensity))
