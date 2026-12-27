@@ -11,7 +11,6 @@ import shutil
 import sys
 import urllib.request
 from pathlib import Path
-from typing import Any
 
 ETRO_REPO_ID = "samador7/sgm-lnd-det-v1"
 ETRO_FILES = {
