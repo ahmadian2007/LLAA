@@ -57,6 +57,7 @@ If the provider can supply a state-dict checkpoint directly, use that instead. I
 3. Confirm the research-only warning.
 4. Select `youonlyliftonce_llaa_state_dict.pth`.
 5. Inspect the green femur and orange tibia masks with the overlay checkbox.
+6. Use **AI research → Export current bone mask (PNG + JSON)** to save the 8-bit class map and its provenance sidecar for offline evaluation.
 
 The original exposure is unchanged. The mask remains a separate unreviewed research result; it is not converted into manual landmarks or used by measurement calculations.
 
