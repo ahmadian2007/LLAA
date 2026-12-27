@@ -195,8 +195,11 @@ class ETROResearchPipeline(LandmarkSuggestionProvider):
         grouped: dict[int, list[tuple[float, tuple[float, float, float, float]]]] = {
             1: [], 2: [], 3: [], 4: []
         }
+        raw_scores: dict[int, list[float]] = {1: [], 2: [], 3: [], 4: []}
         for box, label, score in zip(boxes, labels, scores):
             label = int(label)
+            if label in grouped:
+                raw_scores[label].append(float(score))
             if label in grouped and float(score) >= self.roi_score_threshold:
                 x1, y1, x2, y2 = (float(v) for v in box)
                 # Detector input is 1400 pixels wide by 4200 pixels high.
@@ -217,9 +220,9 @@ class ETROResearchPipeline(LandmarkSuggestionProvider):
             candidates = sorted(grouped[label], key=lambda item: item[0], reverse=True)[:2]
             if len(candidates) != 2:
                 diagnostic = [
-                    round(float(score), 4) for score, _ in sorted(
-                        grouped[label], key=lambda item: item[0], reverse=True
-                    )[:6]
+                    round(float(score), 4) for score in sorted(
+                        raw_scores[label], reverse=True
+                    )[:8]
                 ]
                 raise RuntimeError(
                     f"ROI detector returned {len(candidates)} {name} boxes at score "
