@@ -9,6 +9,7 @@ import pytest
 
 def test_converter_uses_bundled_upstream_definition(tmp_path):
     torch = pytest.importorskip("torch")
+    pytest.importorskip("torchvision")
     project = Path(__file__).resolve().parents[1]
     vendor = project / "third_party" / "youonlyliftonce"
     converter = project / "tools" / "convert_yol_checkpoint.py"
