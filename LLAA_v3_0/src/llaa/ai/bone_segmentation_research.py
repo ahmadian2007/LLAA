@@ -176,6 +176,12 @@ class YouOnlyLiftOnceResearchPipeline:
             "class_map": {"0": "background", "1": "femur", "2": "tibia"},
             "source_id": source.source_id,
             "source_filename": source.path.name,
+            "pixel_spacing_mm": source.geometry.pixel_spacing,
+            "calibration_status": source.geometry.calibration.status.value,
+            "image_position_patient": source.geometry.image_position_patient,
+            "image_orientation_patient": source.geometry.image_orientation_patient,
+            "frame_of_reference_uid": source.geometry.frame_of_reference_uid,
+            "class_pixel_counts": np.bincount(labels.ravel(), minlength=3).tolist(),
             "output_coordinate_frame": "original_source_pixel_grid",
             "review_status": "unreviewed_research_segmentation",
         }
