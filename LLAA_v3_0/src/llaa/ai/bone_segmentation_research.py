@@ -17,13 +17,13 @@ import numpy as np
 
 from llaa.display import dicom_display_uint8, raster_display_uint8
 from llaa.domain import SourceImage
+from llaa.ai.youonlyliftonce_labels import provider_to_llaa_labels
 from llaa.ai.youonlyliftonce_unet import YouOnlyLiftOnceUNet
 
 
 MODEL_ID = "youonlyliftonce-bilateral-longleg-unet"
 INPUT_WIDTH = 128
 INPUT_HEIGHT = 1024
-from llaa.ai.youonlyliftonce_labels import provider_to_llaa_labels
 
 
 @dataclass
