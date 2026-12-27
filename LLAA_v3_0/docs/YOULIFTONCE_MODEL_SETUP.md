@@ -41,14 +41,14 @@ import torch
 
 # Run in the provider's original, trusted environment after loading the
 # authorized checkpoint with the provider's original model.py available.
-model = torch.load("exp_1_128x1024_dc_model.pth", map_location="cpu")
+model = torch.load("exp_1_128x1024_dc_model.pth", map_location="cpu")  # PyTorch 1.9 upstream environment
 state = {key: value.detach().cpu() for key, value in model.state_dict().items()}
 torch.save(state, "youonlyliftonce_llaa_state_dict.pth")
 ```
 
 The exported file contains tensors only. Keep the original authorized checkpoint unchanged and retain the permission/provenance record. Do not send patient radiographs or checkpoints to cloud inference services.
 
-If the provider can supply a state-dict checkpoint directly, use that instead. LLAA accepts a raw state dict or a dictionary containing `state_dict` / `model_state_dict`; incompatible keys or architectures are rejected.
+If the provider can supply a state-dict checkpoint directly, use that instead. In PyTorch 2.6+, loading a whole-model checkpoint for this one-time export may require `weights_only=False`; use it only for the authorized checkpoint from the trusted provider, in an isolated conversion environment. Never enable that option in LLAA. LLAA accepts a raw state dict or a dictionary containing `state_dict` / `model_state_dict`; incompatible keys or architectures are rejected.
 
 ## Run
 
