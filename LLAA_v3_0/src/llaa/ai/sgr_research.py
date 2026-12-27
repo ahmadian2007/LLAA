@@ -128,6 +128,7 @@ def map_sgr_predictions(
             name, (knee_xy[index * 2], knee_xy[index * 2 + 1]),
             "Provider-specific knee output. Not mapped to LLAA medial/lateral or "
             "femoral_knee/tibial_knee landmarks; radiologist must review and relabel.",
+            knee_roi_xyxy,
         ))
     return points
 
