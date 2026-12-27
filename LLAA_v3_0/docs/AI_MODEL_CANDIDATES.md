@@ -28,7 +28,7 @@ This document distinguishes **bone-contour segmentation**, **landmark heatmap se
 
 - Code: https://github.com/ETRO-MIT/LowerLimbMalalignment-SGR
 - Weights: https://huggingface.co/samador7/sgr-lnd-det-v1
-- Paper: Sanchez et al., *Segmentation-guided coordinate regression for robust landmark detection on X-rays: application to automated assessment of lower limb alignment*, IEEE Access 2024, DOI: 10.1109/ACCESS.2024.3391234.
+- Paper: Sanchez et al., *Segmentation-guided coordinate regression for robust landmark detection on X-rays: application to automated assessment of lower limb alignment*, IEEE Access 2024, DOI: 10.1109/ACCESS.2024.3394895.
 - Available trained components: Faster R-CNN ROI detector (hip, femoral diaphysis, knee, ankle); hip, knee and ankle landmark models for segmentation probability maps, heatmap regression, coordinate regression and SGR; a femoral-diaphysis segmentation model.
 - Output schema: hip 1 landmark, knee 5 landmarks, ankle 2 landmarks. The model card documents 512×512 crops and 3-channel inputs; outputs are crop-coordinate probability maps or landmark coordinates that must be transformed back to original-image coordinates.
 - License: inference source Apache-2.0; pretrained weights CC BY-NC-SA 4.0. Preserve attribution and share-alike terms; non-commercial restriction applies. Research-only and explicitly not clinically validated by the authors.
