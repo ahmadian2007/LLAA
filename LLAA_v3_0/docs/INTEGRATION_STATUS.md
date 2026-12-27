@@ -72,3 +72,14 @@ The supplied `YouOnlyLiftOnce/Bone-Segmentation-and-Knee-Alignment-Analysis` rep
 
 ### Recommended next use
 Use the segmentation as an anatomical prior for a separately implemented, geometry-aware landmark proposal stage. Candidate extraction should use connected-component and contour quality checks, anatomical ROI constraints, patient-space coordinates, and explicit abstention when the head/knee/ankle region is ambiguous. Keep the current radiologist review workflow. Evaluate each landmark independently against a local, adjudicated reference set before enabling it in automatic placement.
+
+
+## Local model training scaffold (2026-12-27)
+
+- Added a local JSONL annotation manifest loader with source-image SHA-256, DICOM display loading, and capture of PixelSpacing, ImagePositionPatient, ImageOrientationPatient, FrameOfReferenceUID, photometric interpretation and SeriesInstanceUID when present.
+- Only annotations explicitly marked radiologist_reviewed are accepted. Partial annotations are supported; unlabelled keypoint channels are masked from the training loss. AI suggestions and unreviewed labels are rejected.
+- Added deterministic patient-level train/validation/test splitting to prevent longitudinal or bilateral image leakage between partitions.
+- Added a first LLAA-native 24-keypoint bilateral heatmap baseline and local PyTorch training script. Checkpoints record manifest hash, per-image source hashes and geometry, patient split membership, training history and held-out test metrics.
+- Added unit tests for manifest validation, rejection of unreviewed/unknown labels, patient-level split isolation, and aspect-preserving coordinate transforms.
+- This is a new baseline architecture, not fine-tuning of CPAK, SGR, ETRO or YouOnlyLiftOnce. Their architectures, label conventions and preprocessing differ and need separate adapters and validated checkpoints.
+- No training run has been performed: no verified, licensed, radiologist-reviewed image/landmark dataset has yet been supplied or placed in a local manifest. CI has not yet reported a run for these new commits. The training script is an initial research scaffold; augmentation, calibrated physical/angle metrics, external validation and production inference integration remain outstanding.
