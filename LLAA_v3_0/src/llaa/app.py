@@ -661,6 +661,7 @@ class MainWindow(QMainWindow):
         self.mosaic: np.ndarray | None = None
         self.stitch_result = None
         self.etro_pipeline = None
+        self.sgr_pipeline = None
         self.bone_segmentation_pipeline = None
         self.bone_segmentation_by_view: dict[str, np.ndarray] = {}
         self.bone_segmentation_metadata_by_view: dict[str, dict] = {}
