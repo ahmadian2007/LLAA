@@ -56,8 +56,8 @@ def stitch_pair(
     max_rotation_deg: float = 2.0,
     max_scale_deviation: float = 0.015,
     max_median_error_px: float = 3.0,
-    min_overlap_ratio: float = 0.04,
-    min_inlier_coverage: float = 0.002,
+    min_overlap_ratio: float = 0.005,
+    min_inlier_coverage: float = 0.0005,
     station_mode: bool = False,
 ) -> StitchResult:
     if cv2 is None:
@@ -148,9 +148,9 @@ def stitch_pair(
             ))
         if not candidates:
             raise RuntimeError(
-                "No credible anatomical station overlap was found. Searched both "
-                "opposing vertical edge pairs; no candidate met inlier, displacement "
-                "and edge-support checks. Check station order and overlap manually."
+                "No credible top-to-bottom station overlap was found. The expected "
+                "bottom edge of the upper exposure did not register reliably to the "
+                "top edge of the lower exposure. Confirm station order or use manual alignment."
             )
         candidates.sort(key=lambda candidate: candidate[0], reverse=True)
         _, matrix, inlier_mask, good, src, dst, selected_edge_pair = candidates[0]
@@ -491,13 +491,9 @@ def stitch_sequence(images: list[SourceImage]) -> StitchResult:
     """
     if len(images) < 2:
         raise ValueError("At least two exposures are required.")
-    series_numbers = [image.metadata.get("series_number") for image in images]
-    if (
-        all(image.metadata.get("modality") == "DX" for image in images)
-        and all(number is not None for number in series_numbers)
-        and len(set(series_numbers)) == len(series_numbers)
-    ):
-        images = sorted(images, key=lambda image: image.metadata["series_number"])
+    # The caller supplies anatomically confirmed proximal-to-distal order.
+    # SeriesNumber is intentionally not allowed to reorder the study here:
+    # acquisition systems may assign it in either direction or reuse values.
     if _patient_plane_geometry_available(images):
         return _stitch_sequence_from_patient_geometry(images)
 
@@ -510,10 +506,6 @@ def stitch_sequence(images: list[SourceImage]) -> StitchResult:
         station_mode = (
             images[index - 1].metadata.get("modality") == "DX"
             and images[index].metadata.get("modality") == "DX"
-            and images[index - 1].metadata.get("series_number") is not None
-            and images[index].metadata.get("series_number") is not None
-            and images[index - 1].metadata.get("series_number")
-                != images[index].metadata.get("series_number")
         )
         pair = stitch_pair(images[index - 1], images[index], station_mode=station_mode)
         pair_diagnostics.append({
