@@ -71,10 +71,9 @@ This document distinguishes **bone-contour segmentation**, **landmark heatmap se
 - Keep all outputs in a separate research overlay; no auto-approval and no measurement substitution.
 - Record model/checkpoint SHA-256, preprocessing parameters, source image ID, software version, device, and inference errors.
 
-### Phase B — obtain permission for dense bone segmentation
-- Contact the YouOnlyLiftOnce authors for written permission, checkpoint provenance, and clarification of the model/data license.
-- If permission is not granted, do not integrate that checkpoint.
-- If permission is granted, build a separate local adapter and preserve original pixel geometry. First test on full-length images matching its training format.
+### Phase B — validate dense bone segmentation
+- Obtain/export the authorized YouOnlyLiftOnce checkpoint as a tensor-only state dict.
+- Test the local adapter on complete bilateral full-length AP images matching the training format; compare femur/tibia masks against radiologist-reviewed local labels.
 
 ### Phase C — integrate ETRO-MIT SGR
 - Implement the published ROI detector and region-specific landmark heads as a separate optional backend.
