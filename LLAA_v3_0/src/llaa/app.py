@@ -231,7 +231,7 @@ class ImageView(QGraphicsView):
         self._press_position = None
         event.accept()
 
-    def show_array(self, pixels: np.ndarray, metadata=None, landmarks=None, rois=None, hip_radii=None, angle_values=None, segmentation_labels=None, show_annotations=True, preserve_view=True):
+    def show_array(self, pixels: np.ndarray, metadata=None, landmarks=None, rois=None, roi_candidates=None, hip_radii=None, angle_values=None, segmentation_labels=None, show_annotations=True, preserve_view=True):
         metadata = metadata or {}
         hip_radii = hip_radii or {}
         angle_values = angle_values or {}
@@ -258,12 +258,28 @@ class ImageView(QGraphicsView):
             mask_item.setZValue(10)
             mask_item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
             self.scene.addItem(mask_item)
+        if roi_candidates:
+            for candidate_group, candidates in roi_candidates.items():
+                for candidate in candidates:
+                    x1, y1, x2, y2 = candidate["xyxy_source_pixels"]
+                    score = candidate["score"]
+                    rect = QGraphicsRectItem(x1, y1, x2 - x1, y2 - y1)
+                    rect.setPen(QPen(QColor(255, 170, 35), 1, Qt.PenStyle.DashLine))
+                    rect.setZValue(12)
+                    self.scene.addItem(rect)
+                    tag = QGraphicsSimpleTextItem(f"{candidate_group} {score:.2f}")
+                    tag.setBrush(QBrush(QColor(255, 190, 70)))
+                    tag.setFont(QFont("Arial", 10, QFont.Weight.Bold))
+                    tag.setPos(x1 + 2, y1 + 2)
+                    tag.setZValue(13)
+                    self.scene.addItem(tag)
         if rois:
             for joints in rois.values():
                 for box in joints.values():
                     x1, y1, x2, y2 = box
                     rect = QGraphicsRectItem(x1, y1, x2 - x1, y2 - y1)
                     rect.setPen(QPen(Qt.GlobalColor.cyan, 2))
+                    rect.setZValue(14)
                     self.scene.addItem(rect)
         if landmarks:
             label_rects = []
@@ -672,6 +688,7 @@ class MainWindow(QMainWindow):
         self.current_view_pixels: np.ndarray | None = None
         self.current_view_metadata: dict = {}
         self.current_rois = None
+        self.current_roi_candidates = {}
         self.image_view = ImageView()
         self.image_view.pointClicked.connect(self._on_canvas_click)
         self.image_view.pointDragged.connect(self._on_handle_dragged)
@@ -995,6 +1012,7 @@ class MainWindow(QMainWindow):
         self.current_view_pixels = image.pixels
         self.current_view_metadata = image.metadata
         self.current_rois = None
+        self.current_roi_candidates = {}
         self.ai_suggestions = []
         self._show_current_view(preserve_view=False)
         self._refresh_live_measurements()
@@ -1492,6 +1510,7 @@ class MainWindow(QMainWindow):
             self.current_view_pixels = self.images[0].pixels
             self.current_view_metadata = self.images[0].metadata
             self.current_rois = rois
+            self.current_roi_candidates = self.sgr_pipeline.last_roi_diagnostics.get("candidate_boxes", {})
             candidate_count = 0
             for suggestion in suggestions:
                 editable_key = suggestion.key
@@ -1613,6 +1632,7 @@ class MainWindow(QMainWindow):
             self.current_view_pixels = self.images[0].pixels
             self.current_view_metadata = self.images[0].metadata
             self.current_rois = rois
+            self.current_roi_candidates = self.etro_pipeline.last_roi_diagnostics.get("candidate_boxes", {})
             # Keep model-specific candidates in the editable annotation store, but
             # deliberately do not rename them to canonical measurement landmarks.
             # Their anatomy/channel mapping has not yet been validated.
@@ -1666,6 +1686,7 @@ class MainWindow(QMainWindow):
             metadata=self.current_view_metadata,
             landmarks=manual + self.ai_suggestions,
             rois=self.current_rois,
+            roi_candidates=self.current_roi_candidates,
             hip_radii={key.split(".", 1)[1]: value for key, value in self.hip_radii.items() if key.startswith((self.current_view_id or "") + ".")},
             angle_values=self._current_angle_values(),
             segmentation_labels=(
