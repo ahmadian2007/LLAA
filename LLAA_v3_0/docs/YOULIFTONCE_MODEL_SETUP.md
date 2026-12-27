@@ -12,7 +12,7 @@ This optional backend is for local, non-clinical research evaluation only. The u
 
 2. Open one complete bilateral frontal full-length radiograph.
 3. Select **AI research → Run YouOnlyLiftOnce bone segmentation (research only)**.
-4. On first use, LLAA attempts to obtain the upstream checkpoint from the provider's SharePoint link and stores it in:
+4. On first use, LLAA tries the upstream README's SharePoint checkpoint link. That share is currently returning an access-denied page in independent verification, so LLAA automatically falls back to the alternate 29.7 MB checkpoint committed in the upstream GitHub repository (`exp_1_128x1024_dc_b=8_model.pth`) if the SharePoint download fails. The exact checkpoint filename and SHA-256 are retained in provenance. Files are stored in:
 
    ```
    %LOCALAPPDATA%\\LLAA\\models\\youonlyliftonce\\
