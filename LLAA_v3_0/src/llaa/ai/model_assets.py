@@ -100,7 +100,7 @@ def download_etro_weights(destination: str | Path | None = None) -> dict[str, Pa
     except ImportError as exc:
         raise RuntimeError(
             "The optional Hugging Face downloader is missing. Install LLAA with "
-            "the ai-research extra: py -3.14 -m pip install -e ".[ai-research]"."
+            'The optional Hugging Face downloader is missing. Install LLAA with the ai-research extra: py -3.14 -m pip install -e ".[ai-research]".'
         ) from exc
     snapshot_download(
         repo_id=ETRO_REPO_ID,
@@ -138,8 +138,8 @@ def download_yol_checkpoint(destination: str | Path | None = None) -> Path:
             with temporary.open("rb") as stream:
                 signature = stream.read(4)
             if signature not in (
-                b"PK\\x03\\x04", b"\\x80\\x02", b"\\x80\\x03",
-                b"\\x80\\x04", b"\\x80\\x05",
+                b"PK\x03\x04", b"\x80\x02", b"\x80\x03",
+                b"\x80\x04", b"\x80\x05",
             ):
                 raise RuntimeError(
                     "Provider response is not a recognized PyTorch checkpoint "
