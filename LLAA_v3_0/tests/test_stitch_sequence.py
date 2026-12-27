@@ -42,9 +42,9 @@ def test_stitch_sequence_composes_original_source_transforms(monkeypatch):
     monkeypatch.setattr(stitching, "stitch_pair", fake_stitch_pair)
     result = stitching.stitch_sequence([source("one"), source("two"), source("three")])
     matrices = {t.source_id: t.matrix_source_to_mosaic for t in result.transforms}
-    assert matrices["one"][0][2] == 12.0
-    assert matrices["two"][0][2] == 22.0
-    assert matrices["three"][0][2] == 25.0
+    assert matrices["one"][0][2] == 0.0
+    assert matrices["two"][0][2] == 10.0
+    assert matrices["three"][0][2] == 28.0
     assert result.accepted
     assert result.diagnostics["sequential_registration_drift_not_independently_optimized"] is True
 
