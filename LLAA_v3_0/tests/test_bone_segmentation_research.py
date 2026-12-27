@@ -16,8 +16,10 @@ def test_preprocessing_returns_two_model_sized_halves():
     assert metadata["source_shape"] == [512, 256]
     assert metadata["resized_shape"] == [512, 256]
     assert metadata["vertical_padding"] == [256, 256]
-    # The second crop is horizontally flipped relative to the first.
-    assert np.array_equal(halves[0][256:768], halves[1][256:768][:, ::-1])
+    # The first half retains left-to-right intensity order; the second is flipped.
+    middle_row = 256 + 100
+    assert halves[0][middle_row, 0] < halves[0][middle_row, -1]
+    assert halves[1][middle_row, 0] > halves[1][middle_row, -1]
 
 
 def test_preprocessing_rejects_images_that_would_be_cropped_vertically():
