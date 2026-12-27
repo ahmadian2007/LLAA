@@ -40,6 +40,9 @@ def test_sgr_knee_outputs_remain_provider_specific_and_unreviewed():
     assert "image_right.sgr_femoral_condyle_endpoint_a" in by_key
     assert "image_right.sgr_tibial_plateau_endpoint_b" in by_key
     assert "image_right.sgr_knee_center" in by_key
+    # Knee predictions must be transformed through the knee ROI, not the hip ROI.
+    assert by_key["image_right.sgr_femoral_condyle_endpoint_a"].x == pytest.approx(100)
+    assert by_key["image_right.sgr_femoral_condyle_endpoint_a"].y == pytest.approx(200)
     assert "image_right.femoral_knee" not in by_key
     assert "image_right.tibial_knee" not in by_key
     assert all(item.status == ReviewStatus.SUGGESTED for item in suggestions)
