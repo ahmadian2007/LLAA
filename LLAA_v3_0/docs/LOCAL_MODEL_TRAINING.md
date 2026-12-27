@@ -72,3 +72,38 @@ The model runs on CUDA when available (or CPU otherwise). Start with batch size 
 No verified dataset has yet been placed in the repository or local training manifest. The candidate full-length datasets identified so far have access/licensing and annotation-definition questions that must be resolved first (AAI Lab Rad Lower Limb, the 36-keypoint implant cohort, OAI, and MOST). Do not download or train on restricted data until terms and approvals are confirmed.
 
 Next engineering steps: add importer adapters for each approved dataset, adjudicate its landmark ontology against LLAA's definitions, build source-geometry round-trip tests, add clinically meaningful mm/angle metrics, and then fine-tune compatible upstream networks individually. Stitching requires its own paired-overlap dataset and registration-quality targets; it is not trained by this landmark script.
+
+
+## Import the accepted LLRFormer dataset
+
+Dataset source: https://huggingface.co/datasets/YANG1568279/full_length_lower_limb_radiographs_with_metallic_implants
+
+After accepting the dataset conditions on Hugging Face, download and extract it locally. Do not put the 2.77 GB dataset into Git. Expected structure:
+- data/train/images and data/train/annotations
+- data/val/images and data/val/annotations
+- data/test/images and data/test/annotations
+- optional data/external/external/images and data/external/external/annotations
+
+First inventory the labels; this does not alter source files:
+
+```powershell
+py -3.14 tools/inspect_llrformer_dataset.py --root "D:\LLRFormerData" --output "$env:LOCALAPPDATA\LLAA\dataset-audit\llrformer-label-inventory.json"
+```
+
+The public dataset card describes LabelMe point and circle shapes and says the first circle coordinate is its centre. It does not expose a complete, unambiguous anatomical label ontology in the card, and its access terms are separate from its `other` license label. LLAA therefore does not guess the 36-label order, anatomical laterality, or mapping to canonical landmarks.
+
+Prepare two files after inspecting the actual annotations:
+1. A label-map JSON object mapping each exact source LabelMe label to one LLAA keypoint name (e.g. `image_left.hip`) or `null` to ignore it. Only map landmarks whose anatomy and image-side convention have been verified. No two source labels may map to the same LLAA keypoint in one image.
+2. A patient-map CSV with columns `image_stem,patient_id`. Use stable pseudonymous patient IDs; do not assume one image equals one patient.
+
+Then create a source manifest:
+
+```powershell
+py -3.14 tools/import_llrformer_labelme.py --root "D:\LLRFormerData" --label-map "D:\LLRFormerData\llaa-label-map.json" --patient-map "D:\LLRFormerData\patient-map.csv" --output "$env:LOCALAPPDATA\LLAA\dataset-audit\llrformer-source.jsonl"
+```
+
+The importer preserves the source's train/validation/test/external split and rejects patient leakage across declared splits. It marks imported labels as `source_annotated_pending_adjudication`; the training loader intentionally refuses these until a radiologist has reviewed the mapping and coordinates against LLAA's definitions and the manifest has been explicitly adjudicated. Do not simply change the status string without performing that review.
+
+The importer currently maps only the 12 LLAA canonical landmark types per side. The source dataset has 36 keypoints; non-mapped labels are inventoried and ignored, not silently coerced into a different LLAA landmark. This makes the initial transfer-learning subset conservative and auditable.
+
+Important: the source images are JPEG/PNG and do not contain original DICOM geometry. Do not infer millimetres or clinical calibration from image dimensions. Use this dataset for pixel-coordinate landmark pretraining only unless independent physical calibration metadata is available and validated.
