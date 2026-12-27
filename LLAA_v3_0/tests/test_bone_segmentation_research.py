@@ -6,6 +6,7 @@ import pytest
 
 def test_preprocessing_returns_two_model_sized_halves():
     pytest.importorskip("cv2")
+    pytest.importorskip("torch")
     from llaa.ai.bone_segmentation_research import _prepare_halves
 
     image = np.tile(np.arange(256, dtype=np.uint8), (512, 1))
