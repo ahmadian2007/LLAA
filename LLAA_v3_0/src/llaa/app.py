@@ -1509,7 +1509,9 @@ class MainWindow(QMainWindow):
                 "Only hip centre and ankle midpoint use canonical keys; all points still require "
                 "radiologist review before calculations."
             )
+            self._log(f"SGR preprocessing diagnostics: {self.sgr_pipeline.last_preprocessing_diagnostics}")
             self._log(f"SGR ROI candidate/selection diagnostics: {self.sgr_pipeline.last_roi_diagnostics}")
+            self._log(f"SGR raw model prediction diagnostics: {self.sgr_pipeline.last_prediction_diagnostics}")
             self._log(f"SGR region inference diagnostics: {self.sgr_pipeline.last_diagnostics}")
             self._log(f"SGR model metadata: {self.sgr_pipeline.describe()}")
             if not suggestions:
