@@ -58,11 +58,11 @@ def test_station_mode_rejects_near_identity_full_frame_match():
 
 def test_station_mode_accepts_small_but_distributed_overlap():
     rng = np.random.default_rng(20261228)
-    full = rng.integers(0, 256, size=(1700, 900), dtype=np.uint8)
+    full = rng.integers(0, 256, size=(1970, 900), dtype=np.uint8)
     full = cv2.GaussianBlur(full, (5, 5), 1.0)
     # Only 30 rows (3% of a station) are shared by the two exposures.
     base = full[:1000, :]
-    moving = full[970:, :]
+    moving = full[970:1970, :]
     result = stitch_pair(
         make_source("upper", base), make_source("lower", moving),
         station_mode=True,
