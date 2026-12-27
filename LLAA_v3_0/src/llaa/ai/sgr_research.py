@@ -71,7 +71,9 @@ def _resize(array: np.ndarray, size_xy: tuple[int, int], spacing_xy=(1.0, 1.0)) 
 
 def map_sgr_predictions(
     side: str,
-    roi_xyxy: tuple[float, float, float, float],
+    hip_roi_xyxy: tuple[float, float, float, float],
+    knee_roi_xyxy: tuple[float, float, float, float],
+    ankle_roi_xyxy: tuple[float, float, float, float],
     hip_xy: tuple[float, float],
     knee_xy: tuple[float, ...],
     ankle_xy: tuple[float, ...],
@@ -87,16 +89,16 @@ def map_sgr_predictions(
     """
     if side not in {"image_left", "image_right"}:
         raise ValueError(f"Unknown image side: {side}")
-    x1, y1, x2, y2 = roi_xyxy
-    if x2 <= x1 or y2 <= y1:
-        raise ValueError("Invalid source-image ROI.")
-    def full(point):
+    def full(point, roi):
+        x1, y1, x2, y2 = roi
+        if x2 <= x1 or y2 <= y1:
+            raise ValueError("Invalid source-image ROI.")
         x, y = float(point[0]), float(point[1])
         if not (np.isfinite(x) and np.isfinite(y) and 0 <= x <= 512 and 0 <= y <= 512):
             raise ValueError("SGR returned a non-finite or out-of-ROI coordinate.")
         return (x1 + x * (x2 - x1) / 512.0, y1 + y * (y2 - y1) / 512.0)
-    def candidate(name, point, note):
-        px, py = full(point)
+    def candidate(name, point, note, roi):
+        px, py = full(point, roi)
         return Landmark(
             f"{side}.{name}", px, py, CoordinateFrame.PIXEL,
             ReviewStatus.SUGGESTED, None, "ETRO-MIT SGR research model",
@@ -106,11 +108,12 @@ def map_sgr_predictions(
     if len(knee_xy) != 10 or len(ankle_xy) != 4:
         raise ValueError("Unexpected SGR output shape: expected 10 knee and 4 ankle coordinates.")
     points = [
-        candidate("hip", hip_xy, "Upstream femoral-head centre output; unreviewed AI suggestion."),
+        candidate("hip", hip_xy, "Upstream femoral-head centre output; unreviewed AI suggestion.", hip_roi_xyxy),
         candidate(
             "ankle",
             ((ankle_xy[0] + ankle_xy[2]) / 2.0, (ankle_xy[1] + ankle_xy[3]) / 2.0),
             "Midpoint of the two upstream ankle-line endpoints; unreviewed AI suggestion.",
+            ankle_roi_xyxy,
         ),
     ]
     knee_names = (
@@ -309,7 +312,8 @@ class SGRResearchPipeline(LandmarkSuggestionProvider):
 
     def _rois(self, source: SourceImage, intensity: np.ndarray):
         torch = self.torch
-        resized = _resize(intensity, (1400, 4200))
+        row_spacing, col_spacing = source.geometry.pixel_spacing or (1.0, 1.0)
+        resized = _resize(intensity, (1400, 4200), (col_spacing, row_spacing))
         tensor = torch.from_numpy(np.stack([resized / 255.0] * 3)).float().to(self.device)
         with torch.no_grad():
             result = self.models["roi"]([tensor])[0]
@@ -346,12 +350,15 @@ class SGRResearchPipeline(LandmarkSuggestionProvider):
         ix2, iy2 = min(w, int(np.ceil(x2))), min(h, int(np.ceil(y2)))
         if ix2 - ix1 < 8 or iy2 - iy1 < 8:
             raise ValueError(f"Invalid SGR ROI: {box}")
-        crop = _resize(intensity[iy1:iy2, ix1:ix2], (512, 512))
+        row_spacing, col_spacing = self._current_spacing
+        crop = _resize(intensity[iy1:iy2, ix1:ix2], (512, 512), (col_spacing, row_spacing))
         tensor = torch.from_numpy(np.stack([crop / 255.0] * 3)).float().unsqueeze(0).to(self.device)
         return tensor, (ix1, iy1, ix2, iy2)
 
     def suggest_with_rois(self, source: SourceImage):
         intensity = self._intensity(source)
+        row_spacing, col_spacing = source.geometry.pixel_spacing or (1.0, 1.0)
+        self._current_spacing = (row_spacing, col_spacing)
         rois = self._rois(source, intensity)
         suggestions = []
         self.last_diagnostics = []
@@ -374,7 +381,8 @@ class SGRResearchPipeline(LandmarkSuggestionProvider):
                 f"{key}:{value}" for key, value in sorted(self.weight_hashes.items())
             )
             suggestions.extend(map_sgr_predictions(
-                side, boxes["hip"], (hip[0], hip[1]), knee, ankle, model_id=model_id
+                side, boxes["hip"], boxes["knee"], boxes["ankle"],
+                (hip[0], hip[1]), knee, ankle, model_id=model_id
             ))
             # Preserve the femoral diaphysis segmentation as a clearly named
             # model-specific candidate; upstream extracts only one caudal-row
