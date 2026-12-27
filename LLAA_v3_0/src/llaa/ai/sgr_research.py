@@ -322,6 +322,8 @@ class SGRResearchPipeline(LandmarkSuggestionProvider):
         return np.clip((pixels - lo) * (255.0 / (hi - lo)), 0, 255)
 
     def _rois(self, source: SourceImage, intensity: np.ndarray):
+        from llaa.ai.sgr_roi_validation import select_bilateral_rois
+
         torch = self.torch
         row_spacing, col_spacing = source.geometry.pixel_spacing or (1.0, 1.0)
         resized = _resize(intensity, (1400, 4200), (col_spacing, row_spacing))
@@ -332,25 +334,29 @@ class SGRResearchPipeline(LandmarkSuggestionProvider):
         labels = result["labels"].detach().cpu().numpy()
         scores = result["scores"].detach().cpu().numpy()
         height, width = source.pixels.shape
-        grouped = {label: [] for label in ROI_LABELS}
+        grouped = {region: [] for region in ROI_LABELS.values()}
         for box, label, score in zip(boxes, labels, scores):
             label = int(label)
-            if label in grouped and float(score) >= 0.05:
+            if label in ROI_LABELS and float(score) >= 0.05:
                 x1, y1, x2, y2 = map(float, box)
-                grouped[label].append((float(score), (
+                region = ROI_LABELS[label]
+                grouped[region].append((float(score), (
                     x1 * width / 1400.0, y1 * height / 4200.0,
                     x2 * width / 1400.0, y2 * height / 4200.0,
                 )))
-        output = {"image_left": {}, "image_right": {}}
-        for label, region in ROI_LABELS.items():
-            found = sorted(grouped[label], key=lambda item: item[0], reverse=True)[:2]
-            if len(found) != 2:
-                raise RuntimeError(
-                    f"SGR ROI detector found {len(found)} {region} ROIs; expected bilateral pair. "
-                    "No missing ROI was fabricated."
-                )
-            found.sort(key=lambda item: (item[1][0] + item[1][2]) / 2.0)
-            output["image_left"][region], output["image_right"][region] = found[0][1], found[1][1]
+        try:
+            output, self.last_roi_diagnostics = select_bilateral_rois(
+                grouped, image_width=width, image_height=height
+            )
+        except ValueError as exc:
+            self.last_roi_diagnostics = getattr(exc, "diagnostics", None) or {
+                "error": str(exc),
+                "candidate_counts": {name: len(items) for name, items in grouped.items()},
+            }
+            raise RuntimeError(
+                "SGR ROI validation rejected the detector output; no landmarks were inferred. "
+                + str(exc)
+            ) from exc
         return output
 
     def _crop_tensor(self, intensity: np.ndarray, box):
