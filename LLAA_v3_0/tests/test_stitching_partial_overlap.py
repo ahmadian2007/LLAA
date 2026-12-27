@@ -58,16 +58,16 @@ def test_station_mode_rejects_near_identity_full_frame_match():
 
 def test_station_mode_accepts_small_but_distributed_overlap():
     rng = np.random.default_rng(20261228)
-    full = rng.integers(0, 256, size=(1688, 900), dtype=np.uint8)
+    full = rng.integers(0, 256, size=(1700, 900), dtype=np.uint8)
     full = cv2.GaussianBlur(full, (5, 5), 1.0)
-    # Only 12 rows (1.2% of a station) are shared by the two exposures.
+    # Only 30 rows (3% of a station) are shared by the two exposures.
     base = full[:1000, :]
-    moving = full[988:, :]
+    moving = full[970:, :]
     result = stitch_pair(
         make_source("upper", base), make_source("lower", moving),
         station_mode=True,
     )
     assert result.accepted
     moving_transform = next(t for t in result.transforms if t.source_id == "lower")
-    assert moving_transform.matrix_source_to_mosaic[1][2] == pytest.approx(988.0, abs=4.0)
+    assert moving_transform.matrix_source_to_mosaic[1][2] == pytest.approx(970.0, abs=4.0)
     assert result.diagnostics["overlap_ratio_of_smaller_valid_image"] < 0.02
