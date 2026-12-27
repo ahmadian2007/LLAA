@@ -1833,9 +1833,18 @@ class MainWindow(QMainWindow):
                         }
                         needed = dependencies.get(key, ())
                         absent = [name for name in needed if name not in side_points]
-                        status_item.setText(
-                            "Awaiting " + ", ".join(absent) if absent else "Unavailable"
-                        )
+                        awaiting_review = [
+                            name for name in needed
+                            if name in side_points and side_points[name].status not in {
+                                ReviewStatus.ACCEPTED, ReviewStatus.EDITED
+                            }
+                        ]
+                        if awaiting_review:
+                            status_item.setText("Awaiting review: " + ", ".join(awaiting_review))
+                        elif absent:
+                            status_item.setText("Awaiting " + ", ".join(absent))
+                        else:
+                            status_item.setText("Unavailable")
                         status_item.setToolTip(definition)
                     else:
                         value_item.setText(f"{value:+.1f}°" if key in {
@@ -1903,10 +1912,6 @@ class MainWindow(QMainWindow):
             if not side_points:
                 lines.append(f"{side_label}: no landmarks placed.")
                 continue
-            missing = sorted(required - set(side_points))
-            if missing:
-                lines.append(f"{side_label}: missing {', '.join(missing)}.")
-                continue
             if spacing is None:
                 lines.append(f"{side_label}: angle calculation blocked; physical pixel aspect ratio is unknown.")
                 continue
@@ -1925,10 +1930,16 @@ class MainWindow(QMainWindow):
                 ):
                     value = result.get(name)
                     lines.append(f"{side_label} {name}: {value:.2f}°" if value is not None else f"{side_label} {name}: —")
-                lines.append(f"{side_label} MAD: {result['MAD_signed']:.2f} {result['MAD_unit']}")
+                if "MAD_signed" in result:
+                    lines.append(f"{side_label} MAD: {result['MAD_signed']:.2f} {result['MAD_unit']}")
                 for name in ("Femoral_mechanical_length", "Tibial_mechanical_length",
                              "Femoral_anatomical_length_projected", "Tibial_anatomical_length_projected"):
-                    lines.append(f"{side_label} {name}: {result[name]:.2f} {result['length_unit']}")
+                    if name in result:
+                        lines.append(f"{side_label} {name}: {result[name]:.2f} {result['length_unit']}")
+                if result.get("missing_landmarks"):
+                    lines.append(f"{side_label}: missing accepted landmarks {', '.join(result['missing_landmarks'])}.")
+                if result.get("unreviewed_landmarks"):
+                    lines.append(f"{side_label}: AI suggestions awaiting review {', '.join(result['unreviewed_landmarks'])}.")
                 lines.extend(f"  - {flag}" for flag in result.get("quality_flags", []))
                 if calibration.status.value not in {"verified_dicom_calibration", "manual_fiducial_calibration"}:
                     lines.append("  - Provisional only: DICOM spacing/calibration is unverified.")
