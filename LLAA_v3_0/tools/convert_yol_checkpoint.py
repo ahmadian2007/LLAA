@@ -32,9 +32,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", required=True, type=Path, help="Authorized upstream .pth file")
     parser.add_argument("--output", required=True, type=Path, help="Output tensor-only state dict")
+    bundled_model_dir = (
+        Path(__file__).resolve().parents[1] / "third_party" / "youonlyliftonce"
+    )
     parser.add_argument(
-        "--upstream-source-dir", required=True, type=Path,
-        help="Trusted upstream repository directory containing model.py",
+        "--upstream-source-dir", type=Path, default=bundled_model_dir,
+        help="Trusted source directory containing model.py (defaults to LLAA's bundled, permission-cleared adapter)",
     )
     parser.add_argument(
         "--trust-pickle", action="store_true",
