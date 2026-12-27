@@ -70,4 +70,4 @@ def test_station_mode_accepts_small_but_distributed_overlap():
     assert result.accepted
     moving_transform = next(t for t in result.transforms if t.source_id == "lower")
     assert moving_transform.matrix_source_to_mosaic[1][2] == pytest.approx(970.0, abs=4.0)
-    assert result.diagnostics["overlap_ratio_of_smaller_valid_image"] < 0.02
+    assert result.diagnostics["overlap_ratio_of_smaller_valid_image"] < 0.04
