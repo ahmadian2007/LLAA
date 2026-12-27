@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Any, Sequence
 
 import numpy as np
-from PIL import Image
 
 from llaa.ai.base import LandmarkSuggestionProvider
 from llaa.display import dicom_display_uint8, raster_display_uint8
