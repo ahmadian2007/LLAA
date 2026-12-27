@@ -52,8 +52,11 @@ def test_station_mode_registers_opposing_vertical_overlap_bands():
 def test_station_mode_rejects_near_identity_full_frame_match():
     pixels = np.random.default_rng(17).integers(0, 256, size=(800, 700), dtype=np.uint8)
     pixels = cv2.GaussianBlur(pixels, (5, 5), 1.0)
-    with pytest.raises(RuntimeError, match="No credible top-to-bottom station overlap"):
+    with pytest.raises(RuntimeError, match="No credible top-to-bottom station overlap") as exc:
         stitch_pair(make_source("one", pixels), make_source("two", pixels.copy()), station_mode=True)
+    assert "Attempt diagnostics:" in str(exc.value)
+    assert "base_keypoints" in str(exc.value)
+    assert "rejection" in str(exc.value)
 
 
 def test_station_mode_accepts_small_but_distributed_overlap():
