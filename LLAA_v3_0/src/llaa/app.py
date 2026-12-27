@@ -1542,6 +1542,12 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "SGR research inference failed", str(exc))
             self._log(f"SGR RESEARCH FAILED: {exc}")
             if getattr(self, "sgr_pipeline", None) is not None:
+                self.current_roi_candidates = getattr(
+                    self.sgr_pipeline, "last_roi_diagnostics", {}
+                ).get("candidate_boxes", {})
+                if self.current_roi_candidates:
+                    self.current_rois = None
+                    self._show_current_view()
                 self._log(
                     "SGR ROI candidate/selection diagnostics at failure: "
                     f"{getattr(self.sgr_pipeline, 'last_roi_diagnostics', {})}"
@@ -1672,6 +1678,12 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "ETRO research inference failed", str(exc))
             self._log(f"ETRO RESEARCH FAILED: {exc}")
             if getattr(self, "etro_pipeline", None) is not None:
+                self.current_roi_candidates = getattr(
+                    self.etro_pipeline, "last_roi_diagnostics", {}
+                ).get("candidate_boxes", {})
+                if self.current_roi_candidates:
+                    self.current_rois = None
+                    self._show_current_view()
                 self._log(
                     "ETRO ROI candidate/selection diagnostics at failure: "
                     f"{getattr(self.etro_pipeline, 'last_roi_diagnostics', {})}"
