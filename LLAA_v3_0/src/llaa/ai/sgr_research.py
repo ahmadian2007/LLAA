@@ -298,6 +298,8 @@ class SGRResearchPipeline(LandmarkSuggestionProvider):
             model.to(self.device).eval()
         self.last_rois = None
         self.last_diagnostics = []
+        self.last_preprocessing_diagnostics = {}
+        self.last_prediction_diagnostics = []
 
     def describe(self) -> dict[str, Any]:
         return {
@@ -376,9 +378,24 @@ class SGRResearchPipeline(LandmarkSuggestionProvider):
         intensity = self._intensity(source)
         row_spacing, col_spacing = source.geometry.pixel_spacing or (1.0, 1.0)
         self._current_spacing = (row_spacing, col_spacing)
+        self.last_preprocessing_diagnostics = {
+            "source_shape_rows_columns": list(source.pixels.shape),
+            "model_roi_input_shape_height_width": [4200, 1400],
+            "pixel_spacing_row_column_mm": [row_spacing, col_spacing],
+            "photometric_interpretation": source.metadata.get("photometric_interpretation"),
+            "rescale_slope": source.metadata.get("rescale_slope", 1.0),
+            "rescale_intercept": source.metadata.get("rescale_intercept", 0.0),
+            "intensity_min_max": [round(float(np.min(intensity)), 4), round(float(np.max(intensity)), 4)],
+            "intensity_percentiles_1_50_99": [
+                round(float(v), 4) for v in np.percentile(intensity, [1, 50, 99])
+            ],
+            "normalization": "upstream_style_global_minmax_0_255_then_divide_255",
+            "resampling": "SimpleITK_BSpline_physical_spacing_preserved",
+        }
         rois = self._rois(source, intensity)
         suggestions = []
         self.last_diagnostics = []
+        self.last_prediction_diagnostics = []
         torch = self.torch
         for side in ("image_left", "image_right"):
             predictions = {}
@@ -386,9 +403,28 @@ class SGRResearchPipeline(LandmarkSuggestionProvider):
             for region, model_key in (("hip", "hip"), ("knee", "knee"), ("ankle", "ankle")):
                 tensor, crop = self._crop_tensor(intensity, rois[side][region])
                 with torch.no_grad():
-                    _, coordinates = self.models[model_key](tensor)
+                    probability_maps, coordinates = self.models[model_key](tensor)
                 values = coordinates[0].detach().cpu().numpy().astype(float).tolist()
+                probability = torch.sigmoid(probability_maps[0]).detach().cpu().numpy()
                 predictions[model_key] = values
+                self.last_prediction_diagnostics.append({
+                    "side": side,
+                    "region": region,
+                    "input_shape": list(tensor.shape),
+                    "input_min_max": [
+                        round(float(tensor.min().item()), 6),
+                        round(float(tensor.max().item()), 6),
+                    ],
+                    "coordinate_outputs_512px": [round(v, 3) for v in values],
+                    "segmentation_channels": [
+                        {
+                            "channel": int(index),
+                            "max_probability": round(float(np.max(channel)), 6),
+                            "mean_probability": round(float(np.mean(channel)), 6),
+                        }
+                        for index, channel in enumerate(probability)
+                    ],
+                })
                 x1, y1, x2, y2 = crop
                 boxes[region] = (float(x1), float(y1), float(x2), float(y2))
             hip = predictions["hip"]
