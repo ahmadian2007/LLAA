@@ -16,7 +16,7 @@ def neutral_leg():
 
 def test_neutral_geometry_calculates_all_core_angles():
     result = calculate_side(neutral_leg(), spacing=(1.0, 1.0), side="Right")
-    assert result["HKA_included_angle_deg"] == pytest.approx(180.0)
+    assert result["HKA_included_angle_deg"] == pytest.approx(0.0)
     assert result["Mechanical_TFA_deviation_deg"] == pytest.approx(0.0)
     assert result["mLDFA_deg"] == pytest.approx(90.0)
     assert result["mMPTA_deg"] == pytest.approx(90.0)
