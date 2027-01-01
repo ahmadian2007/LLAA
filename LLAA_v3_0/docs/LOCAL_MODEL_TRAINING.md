@@ -4,7 +4,7 @@
 
 The module src/llaa/ai/training_data.py validates a local JSONL annotation manifest, refuses AI-generated/unreviewed labels, reads DICOM or lossless raster images, records available DICOM geometry, computes source-image hashes, and makes deterministic patient-level splits.
 
-The script tools/train_landmarks.py trains a compact bilateral 24-keypoint heatmap model using PyTorch. It writes a local checkpoint with the manifest hash, patient IDs per split, training history, and held-out test metrics. No image or model data is uploaded.
+The script tools/train_landmarks.py trains a compact bilateral 24-keypoint heatmap model using PyTorch. Landmark heatmaps use a spatial-distribution cross-entropy objective rather than plain pixelwise MSE, which is vulnerable to the large background-to-landmark imbalance. The checkpoint records the manifest hash, patient IDs per split, training history, held-out test metrics, and (when supplied) a separately evaluated external cohort. The external cohort is never used for model selection. No image or model data is uploaded.
 
 This is a new LLAA baseline model, not a fine-tuned CPAK/SGR/YouOnlyLiftOnce checkpoint. Those models have different architectures, label conventions and preprocessing. Fine-tuning them requires dataset-specific adapters and a verified checkpoint/label mapping; do not load this baseline checkpoint into those providers.
 
@@ -102,7 +102,7 @@ Then create a source manifest:
 py -3.14 tools/import_llrformer_labelme.py --root "D:\LLRFormerData" --label-map "D:\LLRFormerData\llaa-label-map.json" --patient-map "D:\LLRFormerData\patient-map.csv" --output "$env:LOCALAPPDATA\LLAA\dataset-audit\llrformer-source.jsonl"
 ```
 
-The importer preserves the source's train/validation/test/external split and rejects patient leakage across declared splits. It marks imported labels as `source_annotated_pending_adjudication`; the training loader intentionally refuses these until a radiologist has reviewed the mapping and coordinates against LLAA's definitions and the manifest has been explicitly adjudicated. Do not simply change the status string without performing that review.
+The importer preserves the source's train/validation/test/external split and rejects patient leakage across declared splits. Training uses train for optimization, validation for checkpoint selection, test for the ordinary held-out result, and external only for a separate final evaluation. It marks imported labels as `source_annotated_pending_adjudication`; the training loader intentionally refuses these until a radiologist has reviewed the mapping and coordinates against LLAA's definitions and the manifest has been explicitly adjudicated. Do not simply change the status string without performing that review.
 
 The importer currently maps only the 12 LLAA canonical landmark types per side. The source dataset has 36 keypoints; non-mapped labels are inventoried and ignored, not silently coerced into a different LLAA landmark. This makes the initial transfer-learning subset conservative and auditable.
 
