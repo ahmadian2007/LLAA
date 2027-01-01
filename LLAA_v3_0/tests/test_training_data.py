@@ -65,6 +65,7 @@ def test_patient_split_has_no_patient_leakage(tmp_path):
     assert patient_sets[0].isdisjoint(patient_sets[1])
     assert patient_sets[0].isdisjoint(patient_sets[2])
     assert patient_sets[1].isdisjoint(patient_sets[2])
+    assert splits["external"] == []
     assert set.union(*patient_sets) == {row["patient_id"] for row in rows}
 
 
@@ -91,12 +92,25 @@ def test_official_splits_are_preserved_and_patient_leakage_rejected(tmp_path):
     rows[1]["split"] = "validation"
     rows[2]["split"] = "test"
     rows[3]["split"] = "train"
+    extra_image = tmp_path / "case_external.png"
+    Image.fromarray(np.full((100, 40), 80, dtype=np.uint8)).save(extra_image)
+    rows.append({
+        "image": extra_image.name,
+        "image_id": "image-external",
+        "patient_id": "patient-external",
+        "annotation_status": "radiologist_reviewed",
+        "annotation_version": "test-v1",
+        "split": "external",
+        "landmarks": {"image_left.hip": [20.0, 10.0]},
+    })
     manifest.write_text("\n".join(json.dumps(row) for row in rows), encoding="utf-8")
     loaded = read_manifest(manifest)
     splits = patient_split(loaded)
     assert len(splits["train"]) == 2
     assert len(splits["validation"]) == 1
     assert len(splits["test"]) == 1
+    assert len(splits["external"]) == 1
+    assert splits["external"][0]["patient_id"] == "patient-external"
 
     rows[1]["patient_id"] = rows[0]["patient_id"]
     manifest.write_text("\n".join(json.dumps(row) for row in rows), encoding="utf-8")
