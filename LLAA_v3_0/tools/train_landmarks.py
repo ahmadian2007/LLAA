@@ -108,9 +108,18 @@ def run_epoch(model, loader, optimizer, torch, device, train: bool):
         visible = visible.to(device)
         with torch.set_grad_enabled(train):
             predictions = model(images)
-            per_pixel = (predictions - targets).pow(2).mean(dim=(2, 3))
+            # Treat each landmark heatmap as a spatial probability distribution.
+            # This avoids the severe all-background imbalance of plain pixelwise MSE.
+            logits = predictions.flatten(start_dim=2)
+            target_distribution = targets.flatten(start_dim=2)
+            target_distribution = target_distribution / target_distribution.sum(
+                dim=-1, keepdim=True
+            ).clamp_min(1e-12)
+            per_keypoint = -(
+                target_distribution * torch.log_softmax(logits, dim=-1)
+            ).sum(dim=-1)
             weights = visible.sum(dim=1).clamp_min(1.0)
-            loss = ((per_pixel * visible).sum(dim=1) / weights).mean()
+            loss = ((per_keypoint * visible).sum(dim=1) / weights).mean()
             if train:
                 optimizer.zero_grad(set_to_none=True)
                 loss.backward()
@@ -174,6 +183,11 @@ def main():
                             batch_size=1, shuffle=False, num_workers=0)
     test_loader = DataLoader(make_dataset(splits["test"], torch),
                              batch_size=1, shuffle=False, num_workers=0)
+    external_loader = (
+        DataLoader(make_dataset(splits["external"], torch),
+                   batch_size=1, shuffle=False, num_workers=0)
+        if splits["external"] else None
+    )
     model = make_model(torch).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate)
     best_val = float("inf")
@@ -192,6 +206,12 @@ def main():
         raise RuntimeError("Training did not produce a valid checkpoint.")
     model.load_state_dict(best_state)
     test_metrics = run_epoch(model, test_loader, None, torch, device, False)
+    # The source-defined external cohort is kept entirely separate from model
+    # selection and the ordinary held-out test set.
+    external_metrics = (
+        run_epoch(model, external_loader, None, torch, device, False)
+        if external_loader is not None else None
+    )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     image_provenance = []
     for row in records:
@@ -216,13 +236,15 @@ def main():
         "split_summary": split_summary(splits),
         "history": history,
         "held_out_test": test_metrics,
+        "external_validation": external_metrics,
         "device": str(device),
         "clinical_status": "research_only_requires_external_validation_and_radiologist_review",
     }
     torch.save(checkpoint, args.output)
     print(json.dumps({"checkpoint": str(args.output.resolve()),
                       "checkpoint_sha256": sha256(args.output),
-                      "held_out_test": test_metrics}, indent=2))
+                      "held_out_test": test_metrics,
+                      "external_validation": external_metrics}, indent=2))
 
 
 if __name__ == "__main__":
