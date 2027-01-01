@@ -64,8 +64,6 @@ def read_manifest(path: str | Path) -> list[dict[str, Any]]:
         item["_manifest_line"] = line_number
         if "split" in item and item["split"] not in {"train", "validation", "test", "external"}:
             raise ValueError(f"{manifest_path}:{line_number}: invalid split {item['split']!r}")
-        if "split" in item and item["split"] not in {"train", "validation", "test", "external"}:
-            raise ValueError(f"{manifest_path}:{line_number}: invalid split {item['split']!r}")
         item["_image_sha256"] = _sha256(image_path)
         identity = item.get("image_id") or item["_image_sha256"]
         if identity in seen:
