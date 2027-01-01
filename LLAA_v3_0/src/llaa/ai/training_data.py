@@ -102,6 +102,7 @@ def patient_split(records: list[dict[str, Any]], seed: int = 2026) -> dict[str, 
             "train": [r for r in records if r["split"] == "train"],
             "validation": [r for r in records if r["split"] == "validation"],
             "test": [r for r in records if r["split"] == "test"],
+            "external": [r for r in records if r["split"] == "external"],
         }
     patients = sorted({r["patient_id"] for r in records},
                       key=lambda value: hashlib.sha256(f"{seed}:{value}".encode()).hexdigest())
@@ -119,6 +120,7 @@ def patient_split(records: list[dict[str, Any]], seed: int = 2026) -> dict[str, 
         "train": [r for r in records if r["patient_id"] in train_ids],
         "validation": [r for r in records if r["patient_id"] in val_ids],
         "test": [r for r in records if r["patient_id"] in test_ids],
+        "external": [],
     }
 
 
